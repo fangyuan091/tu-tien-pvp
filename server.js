@@ -18,6 +18,9 @@ const NAME_MAX = 12, CHAR_COUNT = 7; // tên tối đa 12 ký tự; số kiểu 
 // Tia sét rơi sau THUNDER_DELAY ms (đủ để thấy tia giáng xuống và là lúc tính sát thương); hiệu ứng kéo dài tổng cộng THUNDER_MS.
 // Nhanh hơn trước một chút: delay 300 -> 220 ms, tổng 700 -> 600 ms (client đọc cả hai qua gói 'hello').
 const THUNDER_R = 37.5, THUNDER_RANGE = 450, THUNDER_DMG = 35, THUNDER_DELAY = 220, THUNDER_MS = 600;
+// Lăng Ba Vi Bộ (Thân Pháp): dịch chuyển tức thời 3 lần theo đường chữ Z. Mỗi bước tiến TP_DIST/3 về phía trước, lệch ngang lần lượt +TP_W, -TP_W, 0
+// (điểm cuối luôn nằm đúng trên trục hướng đi, cách điểm xuất phát TP_DIST). Mỗi điểm bị kẹp trong đấu trường. Bước đầu xảy ra ở bước mô phỏng kế tiếp, các bước sau cách nhau TP_HOP_STEPS (5 bước ≈ 83ms).
+const TP_DIST = 270, TP_W = 70, TP_HOP_STEPS = 5, TP_CD = 5000, TP_FX_MS = 450;
 const POISON_HITS_OWNER = false; // Độc Địa có gây sát thương cho chính người dùng không
 const DEFAULT_SK = ['thunder', 'fireball', 'ice', 'vitality', 'wind'];
 const SK = {
@@ -27,6 +30,7 @@ const SK = {
   vitality: { name: 'Sinh Mộc',  desc: 'Hồi 30 HP (tối đa 100).' },
   wind:     { name: 'Phong Trảm', desc: 'Lưỡi gió rộng hơn Lôi Trạch, theo hướng ngắm. Sát thương 12.' },
   poison:   { name: 'Độc Địa',   desc: 'Vùng độc kéo dài 5 giây, gây sát thương dần cho đối thủ trong vùng.' },
+  langba:   { name: 'Lăng Ba Vi Bộ', mv: true, cd: TP_CD, desc: 'Thân Pháp: biến mất rồi xuất hiện liên tiếp 3 lần theo đường chữ Z về hướng đang đi (đứng yên thì theo hướng ngắm), tiến tổng cộng 270. Thay thế kỹ năng Lướt (đúng vị trí nút Lướt), không chiếm ô trong 5 ô kỹ năng. Hồi chiêu 5 giây.' },
   tamkhi:   { name: 'Tam Khí Quy Lai', cd: 15000, desc: 'Hồi ngay 50 HP, sau đó mất dần 6 HP mỗi 1,5 giây (tổng mất tối đa 60 HP, không tự gây chết). Tăng 50% sát thương gây ra trong 7 giây. Hồi chiêu 15 giây.' }
 };
 
@@ -84,7 +88,7 @@ function mkRoom(pub) {
 }
 function spawn(p) {
   const s = p.home || SPAWN[p.i];
-  p.x = s.x; p.y = s.y; p.hp = MAXHP; p.frozen = 0; p.dead = 0; p.dash = null; p.mx = p.my = 0; p.next = null; p.fx = [];
+  p.x = s.x; p.y = s.y; p.hp = MAXHP; p.frozen = 0; p.dead = 0; p.dash = null; p.tp = null; p.mx = p.my = 0; p.next = null; p.fx = [];
 }
 function join(ws, room, prof) {
   const i = room.players.length;
@@ -158,7 +162,7 @@ function dmg(room, p, v, k, src) {   // k: loại đòn, để client chọn đ�
   const ev = { x: p.x, y: p.y - R, v, c: 'd', k };
   if (v !== base) ev.b = base;
   room.ev.push(ev);
-  if (p.hp === 0) { p.dead = Date.now() + RESPAWN; p.frozen = 0; p.mx = p.my = 0; p.dash = null; p.fx = []; }
+  if (p.hp === 0) { p.dead = Date.now() + RESPAWN; p.frozen = 0; p.mx = p.my = 0; p.dash = null; p.tp = null; p.fx = []; }
 }
 function dSeg(px, py, x1, y1, x2, y2) {
   const vx = x2 - x1, vy = y2 - y1, l2 = vx * vx + vy * vy;
@@ -184,6 +188,24 @@ function thunderAt(p, m) {
   if (d > THUNDER_RANGE) [tx, ty] = cl(p.x + vx / d * THUNDER_RANGE, p.y + vy / d * THUNDER_RANGE);
   return { x: tx, y: ty };
 }
+// Ba điểm đến của Lăng Ba Vi Bộ từ vị trí hiện tại theo hướng (dx, dy). Thuần túy theo vị trí + hướng nên luôn cho cùng kết quả.
+// Hướng do client gửi (hướng đi, hoặc hướng ngắm nếu đứng yên); không hợp lệ thì lấy hướng ngắm đang lưu của server.
+function tpPath(p, m) {
+  let dx = +m.dx, dy = +m.dy, n = Math.hypot(dx, dy);
+  if (!Number.isFinite(n) || n < 0.01) { dx = p.dx; dy = p.dy; n = Math.hypot(dx, dy) || 1; }
+  dx /= n; dy /= n;
+  const lx = -dy, ly = dx, f = TP_DIST / 3, lat = [TP_W, -TP_W, 0];
+  return lat.map((w, k) => ({
+    x: Math.max(R, Math.min(W - R, p.x + dx * f * (k + 1) + lx * w)),
+    y: Math.max(R, Math.min(H - R, p.y + dy * f * (k + 1) + ly * w))
+  }));
+}
+function tpHop(room, p) {  // dịch chuyển tới điểm kế tiếp; gửi một hiệu ứng (x1,y1 -> x2,y2) để hai bên cùng thấy đúng lúc
+  const t = p.tp, pt = t.pts[t.n++], now = Date.now();
+  room.fx.push({ id: room.nextId++, o: p.i, tp: 1, k: t.n, x1: +p.x.toFixed(1), y1: +p.y.toFixed(1), x2: +pt.x.toFixed(1), y2: +pt.y.toFixed(1), end: now + TP_FX_MS });
+  p.x = pt.x; p.y = pt.y; p.tj = (p.tj | 0) + 1;
+  if (t.n >= t.pts.length) p.tp = null; else t.wait = TP_HOP_STEPS;
+}
 function cast(room, p, id, m) {
   const now = Date.now();
   if (id === 'thunder') {
@@ -204,6 +226,9 @@ function cast(room, p, id, m) {
     room.ev.push({ x: p.x, y: p.y - R, v: h, c: 'h' });
   } else if (id === 'poison') {
     room.zones.push({ k: 'poison', o: p, x: p.x, y: p.y, r: 120, end: now + 5000, next: now + 500 });
+  } else if (id === 'langba') {
+    p.dash = null;                               // không bao giờ chạy cùng lúc với Lướt
+    p.tp = { pts: tpPath(p, m), n: 0, wait: 1 }; // bước đầu ở bước mô phỏng kế tiếp
   } else if (id === 'tamkhi') {
     heal(room, p, QI_HEAL_NOW);                  // hồi ngay (không vượt MAXHP)
     applyFx(room, p, 'qi_drain');                // mất dần HP (debuff): theo dõi riêng
@@ -223,7 +248,8 @@ function step(room) {
     p.age += STEP;
     if (now - p.inAt > INPUT_TIMEOUT) p.mx = p.my = 0;
     if (p.dead) { if (now >= p.dead) spawn(p); return; }
-    if (now < p.frozen) { p.dash = null; return; } // bị đóng băng thì ngắt lướt
+    if (now < p.frozen) { p.dash = null; p.tp = null; return; } // bị đóng băng thì ngắt lướt / dịch chuyển
+    if (p.tp) { if (--p.tp.wait <= 0) tpHop(room, p); return; } // đang dịch chuyển: bỏ qua đi bộ, mỗi TP_HOP_STEPS bước nhảy một điểm
     if (p.dash) { // đang lướt: đi đúng DASH_DIST chia đều các bước, vẫn bị chặn bởi biên đấu trường
       const k = DASH_DIST / DASH_STEPS;
       p.x = Math.max(R, Math.min(W - R, p.x + p.dash.dx * k));
@@ -272,6 +298,8 @@ function snapshot(room) {
       x: +p.x.toFixed(1), y: +p.y.toFixed(1), hp: p.hp,
       ack: p.ack, age: Math.round(p.age),   // lệnh di chuyển đã áp dụng và đã chạy bao lâu
       di: p.dashId, dl: p.dash ? p.dash.left : 0, dc: Math.max(0, p.dashAt - now),  // lướt: mã lệnh gần nhất, số bước còn lại, hồi chiêu (ms)
+      mv: p.mv || null, mc: p.mv ? Math.max(0, (p.cdAt[p.mv] || 0) - now) : 0,  // Thân Pháp đang trang bị (thay Lướt) + hồi chiêu còn lại (ms)
+      tj: p.tj | 0, tl: p.tp ? (p.tp.pts.length - p.tp.n - 1) * TP_HOP_STEPS + Math.max(0, p.tp.wait) : 0,  // dịch chuyển: số lần đã nhảy (để client không nội suy qua chỗ nhảy), số bước còn lại
       dx: +p.dx.toFixed(2), dy: +p.dy.toFixed(2),
       fz: Math.max(0, p.frozen - now),
       rs: p.dead ? Math.max(0, p.dead - now) : 0,
@@ -325,7 +353,7 @@ function game(ws, m) {
   } else if (m.t === 'dash') {
     // hướng lướt do client gửi (hướng di chuyển, hoặc hướng ngắm nếu đứng yên); server tự chuẩn hóa và kiểm tra
     const id = Number.isSafeInteger(m.id) ? m.id : 0, x = +m.dx, y = +m.dy, n = Math.hypot(x, y);
-    if (p.dead || now < p.frozen || now < p.dashAt || p.dash || !Number.isFinite(n) || n < 0.01) return send(ws, { t: 'dr', id });
+    if (p.mv || p.tp || p.dead || now < p.frozen || now < p.dashAt || p.dash || !Number.isFinite(n) || n < 0.01) return send(ws, { t: 'dr', id });
     p.dashAt = now + DASH_CD; p.dashId = id;
     p.dash = { dx: x / n, dy: y / n, left: DASH_STEPS };
     setAim(p, m);
@@ -335,15 +363,22 @@ function game(ws, m) {
     const used = new Set();
     p.sk = [0, 1, 2, 3, 4].map(i => {
       const id = m.sk[i];
-      if (SK[id] && !used.has(id)) { used.add(id); return id; }
+      if (SK[id] && !SK[id].mv && !used.has(id)) { used.add(id); return id; } // kỹ năng Thân Pháp (mv) không vào 5 ô này
       return null;
     });
+    p.mv = typeof m.mv === 'string' && SK[m.mv] && SK[m.mv].mv ? m.mv : null; // ô Thân Pháp: thay thế Lướt (null = dùng Lướt như cũ)
   } else if (now < p.frozen) return;
   else if (m.t === 'atk') {
     if (now < p.atkAt) return;
     p.atkAt = now + 600;
     setAim(p, m);
     line(room, p, 75, 44, 5, '#ffffff');
+  } else if (m.t === 'mv') { // nút Lướt khi đã trang bị Thân Pháp: dùng kỹ năng Thân Pháp (hướng gửi kèm trong m.dx, m.dy)
+    const id = p.mv;
+    if (!id || p.tp || now < (p.cdAt[id] || 0)) return;
+    p.cdAt[id] = now + (SK[id].cd || CD);
+    setAim(p, m);
+    cast(room, p, id, m);
   } else if (m.t === 'skill') {
     const id = p.sk[m.i | 0];
     if (!id || now < (p.cdAt[id] || 0)) return;

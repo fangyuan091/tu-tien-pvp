@@ -63,10 +63,13 @@ h2{margin:0;font-size:22px;color:#ffd23f}
 #grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;width:min(640px,96vw);overflow-y:auto;max-height:62vh;max-height:calc(100vh - 175px);touch-action:pan-y;padding:4px}
 #grid.c1{grid-template-columns:minmax(0,200px);justify-content:center}
 #grid.c4{grid-template-columns:repeat(4,1fr)}
+#grid.c3{grid-template-columns:repeat(3,1fr)}
 #slotBar{display:flex;align-items:center;gap:10px;font-size:12px}
 #slots{display:flex;gap:6px}
 .slot{width:36px;height:36px;display:flex;align-items:center;justify-content:center;background:#1a110a;box-shadow:0 0 0 2px #4a382a}
 .slot.on{box-shadow:0 0 0 2px #ffd23f}
+.slot.mv{margin-left:10px;box-shadow:0 0 0 2px #2a6a60}
+.slot.mv.on{box-shadow:0 0 0 2px #58d6c0}
 .slot canvas{width:28px;height:28px}
 .node{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;background:#2c2018;padding:7px 6px;min-width:0;box-shadow:0 0 0 3px #1a110a,inset 0 4px 0 var(--c,#4a382a)}
 .node:active{transform:translateY(2px)}
@@ -169,7 +172,7 @@ function on(m) {
     me = m.me; S = null; floats = []; parts = []; rings = []; disp = [{}, {}]; playing = true;
     resetSync(); releaseAll(); aim.x = me ? -1 : 1; aim.y = 0; fxClear();
     // hàng hiệu ứng trạng thái: phòng tập có nút Thoát ở trên nên dời xuống dưới nút
-    pve = !!m.pve; fxRow.style.top = pve ? '76px' : '40px'; chestPos = m.chest || G.CHEST; ground = mkGround(chestPos); windFx.clear(); slashFx.clear(); hitFx = []; boomDone.clear(); shake.amp = 0;
+    pve = !!m.pve; fxRow.style.top = pve ? '76px' : '40px'; chestPos = m.chest || G.CHEST; ground = mkGround(chestPos); windFx.clear(); slashFx.clear(); tpFx.clear(); camCur = camSm = null; camTj = 0; hitFx = []; boomDone.clear(); shake.amp = 0;
     $('lobby').classList.remove('on'); $('ui').classList.add('on');
     $('info').textContent = pve ? 'Phòng tập' : 'Phòng ' + m.code;
     $('exitBtn').style.display = pve ? 'block' : 'none';
@@ -215,7 +218,7 @@ function predict(now) {
   const k = p.rs > 0 ? -1 : hist.findIndex(h => h.s === p.ack);
   if (k < 0) return { x, y };
   const end = Math.min(now, recvAt + 250); // mất gói quá lâu thì dừng, không chạy mãi
-  const t0 = hist[k].t + p.age + p.fz, from = Math.max(t0, end - 600);
+  const t0 = hist[k].t + p.age + p.fz + (p.tl || 0) * STEP_MS, from = Math.max(t0, end - 600);
   // các đoạn lướt chưa nằm trong vị trí server: đang chạy dở (còn dl bước) hoặc vừa bấm, server chưa xác nhận
   const win = [];
   dashes.forEach(d => {
@@ -249,7 +252,7 @@ function onSnapshot(m) {
   if (old) {
     const nw = predict(now);
     err.x += old.x - nw.x; err.y += old.y - nw.y; // sai lệch được bù dần, không giật
-    if (Math.hypot(err.x, err.y) > 90 || (prev.p[me].rs > 0 && m.p[me].rs === 0)) err.x = err.y = 0; // hồi sinh: nhảy thẳng
+    if (Math.hypot(err.x, err.y) > 90 || (prev.p[me].rs > 0 && m.p[me].rs === 0) || (prev.p[me].tj | 0) !== (m.p[me].tj | 0)) err.x = err.y = 0; // hồi sinh: nhảy thẳng
   }
   // đồng hồ cho nội suy: lấy gói đến nhanh nhất làm mốc
   const sample = now - m.st;
@@ -274,7 +277,8 @@ function viewState(now, dt) {
   const k = b.st > a.st ? Math.max(0, Math.min(1, (t - a.st) / (b.st - a.st))) : 0;
   return { a, b, k, t };
 }
-function lerpPos(p, q, k) { return Math.hypot(q.x - p.x, q.y - p.y) > 150 ? (k < 1 ? p : q) : { x: p.x + (q.x - p.x) * k, y: p.y + (q.y - p.y) * k }; }
+// tj đổi giữa hai gói = vừa dịch chuyển: nhảy thẳng, không nội suy (không trượt)
+function lerpPos(p, q, k) { return (p.tj | 0) !== (q.tj | 0) || Math.hypot(q.x - p.x, q.y - p.y) > 150 ? (k < 1 ? p : q) : { x: p.x + (q.x - p.x) * k, y: p.y + (q.y - p.y) * k }; }
 
 // ================= HAI JOYSTICK: trái di chuyển, phải ngắm =================
 const AIM_KEEP = 2000; // thả cần ngắm vẫn giữ hướng thêm 2 giây để kịp bấm chiêu
@@ -430,9 +434,10 @@ const ICON = {
   wind: ['..bbbb.', '.bw....', 'bw.....', 'bw.bb..', 'bw.....', '.bw....', '..bbbb.'],
   poison: ['...q...', '..qpq..', '.qpppq.', '.qpwpq.', '.qpppq.', '..qpq..', '...q...'],
   tamkhi: ['...w...', '..www..', '...w...', '.c.Y.r.', 'ccC.orr', 'cCc.rrr', '.cc.rr.'],
-  dash: ['b..w...', '.b..w..', '..b..w.', '...b..w', '..b..w.', '.b..w..', 'b..w...']
+  dash: ['b..w...', '.b..w..', '..b..w.', '...b..w', '..b..w.', '.b..w..', 'b..w...'],
+  langba: ['.wwwww.', '....wv.', '...wv..', '..wwv..', '.wv....', 'wv.....', 'wwwww..']
 };
-const TINT = { thunder: '#2f3590', fireball: '#9a3a18', ice: '#2a6a9a', vitality: '#2a7a38', wind: '#4a7a9a', poison: '#6a3a8a', tamkhi: '#3a3470', dash: '#3a5f9f' };
+const TINT = { thunder: '#2f3590', fireball: '#9a3a18', ice: '#2a6a9a', vitality: '#2a7a38', wind: '#4a7a9a', poison: '#6a3a8a', tamkhi: '#3a3470', dash: '#3a5f9f', langba: '#3a2f9a' };
 function btnDisc(c, S, inset) { c.beginPath(); const r = S / 2 - inset; for (let y = 0; y < S; y++) { const dy = y + .5 - S / 2; if (Math.abs(dy) > r) continue; const hw = Math.sqrt(r * r - dy * dy); const x0 = Math.round(S / 2 - hw), x1 = Math.round(S / 2 + hw); c.rect(x0, y, x1 - x0, 1); } }
 function drawSkill(g, id, rows) {
   L = g; g.clearRect(0, 0, 14, 14);
@@ -513,9 +518,14 @@ const dashBtn = (() => {
   b.innerHTML = '<canvas width="14" height="14"></canvas><b class="ct"></b>';
   pressButton(b, now => {
     const mp = S && S.p[me];
-    if (!mp || mp.rs > 0 || mp.fz > 0 || dashRem(now) > 0 || dashes.some(d => d.id > mp.di)) return null;
+    if (!mp || mp.rs > 0 || mp.fz > 0) return null;
     let dx = mx, dy = my; const n = Math.hypot(dx, dy);
     if (n > .05) { dx /= n; dy /= n; } else { dx = aim.x; dy = aim.y; } // đang di chuyển: lướt theo hướng đi; đứng yên: theo hướng ngắm
+    if (mp.mv) { // đã trang bị Thân Pháp: nút này thay hẳn Lướt (không gửi lệnh lướt); hồi chiêu và trạng thái lấy từ server
+      if (mp.mc - (now - recvAt) > 0 || mp.tl > 0) return null;
+      return { t: 'mv', dx: r3(dx), dy: r3(dy) };
+    }
+    if (dashRem(now) > 0 || dashes.some(d => d.id > mp.di)) return null;
     const d = { id: ++dashN, t: now, dx: r3(dx), dy: r3(dy) };
     dashes.push(d); dashLocalAt = now; // dự đoán ngay trên màn hình mình, server sẽ xác nhận hoặc từ chối ('dr')
     return { t: 'dash', id: d.id, dx: d.dx, dy: d.dy };
@@ -541,8 +551,9 @@ document.addEventListener('webkitfullscreenchange', fsUpdate);
 fsUpdate();
 
 // ================= RƯƠNG KỸ NĂNG (logic không đổi) =================
-$('chestBtn').onclick = () => { releaseAll(); sel = S.p[me].sk.slice(); cpath = []; $('cmsg').textContent = ''; renderChest(); $('chest').classList.add('on'); };
-$('bDone').onclick = () => { send({ t: 'equip', sk: sel }); $('chest').classList.remove('on'); };
+let selMv = null; // ô Thân Pháp (thay thế Lướt), tách riêng khỏi 5 ô kỹ năng
+$('chestBtn').onclick = () => { releaseAll(); sel = S.p[me].sk.slice(); selMv = S.p[me].mv || null; cpath = []; $('cmsg').textContent = ''; renderChest(); $('chest').classList.add('on'); };
+$('bDone').onclick = () => { send({ t: 'equip', sk: sel, mv: selMv }); $('chest').classList.remove('on'); };
 $('bBack').onclick = () => { cpath.pop(); $('cmsg').textContent = ''; renderChest(); };
 
 // Cây kỹ năng: icon tổng -> 2 nhánh lớn -> các hệ -> kỹ năng của hệ. Chỉ là cách sắp xếp hiển thị: id kỹ năng và việc trang bị vẫn như cũ (server không đổi).
@@ -566,12 +577,15 @@ const TREE = [
     { id: 'huyet',   name: 'Huyết',     col: '#b0202a', sk: [] },
     { id: 'bienhoa', name: 'Biến Hóa',  col: '#d070d0', sk: [] },
     { id: 'khi',     name: 'Khí',       col: '#9ab8ff', sk: ['tamkhi'] }
-  ] }
+  ] },
+  // Thân Pháp: nhánh lớn ngang hàng Nguyên tố / Phi nguyên tố, KHÔNG nằm trong hệ nào. Chứa kỹ năng trực tiếp (sk, không có kids). Thêm thân pháp mới: điền id vào sk (đã khai báo ở SK của server).
+  { id: 'tp', name: 'Thân Pháp', ic: 'than', col: '#58d6c0', sk: ['langba'] }
 ];
 const TREE_ICONS = {
   tree: [['...GGG...', '..GGyGG..', '.GGGGGGG.', 'GGyGGGyGG', '.GGGGGGG.', '...GGG...', '....T....', '....T....', '...TTT...'], { G: '#3f9b3a', y: '#ffd23f', T: '#8a5a2b' }],
   orb:  [['..wwwww..', '.wrrrbbw.', 'wrrrrbbbw', 'wrrrrbbbw', 'wrrrrbbbw', 'wgggyyyyw', 'wgggyyyyw', '.wgggyyw.', '..wwwww..'], { w: '#f2f2f2', r: '#e0452b', b: '#4a8ae0', g: '#4caf50', y: '#ffd23f' }],
   yin:  [['..ooooo..', '.owwwkko.', 'owwwwkkko', 'owwwwkkko', 'owwwwkkko', 'owwwwkkko', 'owwwwkkko', '.owwwkko.', '..ooooo..'], { o: '#9a8a7a', w: '#f2f2f2', k: '#2a2a3a' }],
+  than: [['.wwwwwww.', '......wv.', '.....wv..', '....wv...', '...wv....', '..wv.....', '.wv......', '.wwwwwww.', '.........'], { w: '#e8f6ff', v: '#7a6aff' }],
   none: [['...d...', '..d.d..', '.d...d.', 'd.....d', '.d...d.', '..d.d..', '...d...'], { d: '#6a5a4a' }]
 };
 function treeIcon(name, scale) { // tạo canvas mới mỗi lần (một canvas chỉ gắn được vào một chỗ)
@@ -588,16 +602,17 @@ function treeNode(icon, label, sub, col, cls, onclick) {
 }
 function renderChest() {
   const g = $('grid'); g.innerHTML = '';
-  const br = TREE.find(x => x.id === cpath[1]), he = br && br.kids.find(x => x.id === cpath[2]);
+  const br = TREE.find(x => x.id === cpath[1]), direct = !!br && !br.kids, // direct: nhánh chứa kỹ năng trực tiếp (Thân Pháp), bỏ qua tầng hệ
+    he = br && (direct ? br : br.kids.find(x => x.id === cpath[2]));
   const go = id => () => { cpath.push(id); $('cmsg').textContent = ''; renderChest(); };
-  $('chTitle').textContent = ['Rương kỹ năng'].concat(cpath.length ? ['Cây kỹ năng'] : [], br ? br.name : [], he ? he.name : []).join(' › ');
+  $('chTitle').textContent = ['Rương kỹ năng'].concat(cpath.length ? ['Cây kỹ năng'] : [], br ? br.name : [], he && he !== br ? he.name : []).join(' › ');
   $('bBack').style.visibility = cpath.length ? 'visible' : 'hidden';
-  g.className = cpath.length === 0 ? 'c1' : cpath.length === 2 ? 'c4' : '';
+  g.className = cpath.length === 0 ? 'c1' : cpath.length === 1 && TREE.length === 3 ? 'c3' : cpath.length === 2 && !direct ? 'c4' : '';
   if (cpath.length === 0) {
     g.appendChild(treeNode(treeIcon('tree', 11), 'Cây kỹ năng', 'Chạm để mở', '#ffd23f', 'big', go('T')));
   } else if (cpath.length === 1) {
-    TREE.forEach(b => g.appendChild(treeNode(treeIcon(b.ic, 7), b.name, b.kids.length + ' hệ', b.col, 'big', go(b.id))));
-  } else if (cpath.length === 2) {
+    TREE.forEach(b => g.appendChild(treeNode(treeIcon(b.ic, 7), b.name, b.kids ? b.kids.length + ' hệ' : b.sk.filter(id => G.SK[id]).length + ' kỹ năng', b.col, 'big', go(b.id))));
+  } else if (cpath.length === 2 && !direct) {
     br.kids.forEach(k => {
       const ids = k.sk.filter(id => G.SK[id]);
       g.appendChild(treeNode(ids.length ? iconCanvas(ids[0]) : treeIcon('none', 7), k.name, ids.length ? ids.length + ' kỹ năng' : 'Trống', k.col, ids.length ? '' : 'dim', go(k.id)));
@@ -605,15 +620,16 @@ function renderChest() {
     g.querySelectorAll('.node canvas').forEach(c => { c.style.width = c.style.height = '36px'; });
   } else {
     const ids = he.sk.filter(id => G.SK[id]);
-    if (!ids.length) { const e = document.createElement('div'); e.className = 'emp'; e.textContent = 'Hệ này chưa có kỹ năng.'; g.appendChild(e); }
+    if (!ids.length) { const e = document.createElement('div'); e.className = 'emp'; e.textContent = direct ? 'Chưa có kỹ năng.' : 'Hệ này chưa có kỹ năng.'; g.appendChild(e); }
     ids.forEach(id => {
-      const k = sel.indexOf(id), d = document.createElement('div');
+      const isMv = !!G.SK[id].mv, k = isMv ? (selMv === id ? 0 : -1) : sel.indexOf(id), d = document.createElement('div'); // isMv: kỹ năng Thân Pháp, có ô riêng thay Lướt
       d.className = 'card' + (k >= 0 ? ' eq' : '');
       d.appendChild(iconCanvas(id));
       const t = document.createElement('div');
-      t.innerHTML = `<b>${G.SK[id].name}</b>${k >= 0 ? ' (Ô ' + (k + 1) + ')' : ''}<br><small>${G.SK[id].desc}</small>`;
+      t.innerHTML = `<b>${G.SK[id].name}</b>${k >= 0 ? (isMv ? ' (Thay Lướt)' : ' (Ô ' + (k + 1) + ')') : ''}<br><small>${G.SK[id].desc}</small>`;
       d.appendChild(t);
       d.onclick = () => {
+        if (isMv) { selMv = k >= 0 ? null : id; $('cmsg').textContent = ''; renderChest(); return; } // bật/tắt, không tốn ô trong 5 ô
         if (k >= 0) sel[k] = null;
         else {
           const f = sel.indexOf(null);
@@ -632,7 +648,13 @@ function renderChest() {
     if (sel[k]) { d.appendChild(iconCanvas(sel[k])); d.onclick = () => { sel[k] = null; $('cmsg').textContent = ''; renderChest(); }; }
     sl.appendChild(d);
   }
-  $('cnt').textContent = 'Đã chọn ' + sel.filter(Boolean).length + '/5';
+  { // ô Thân Pháp riêng (thay Lướt): trống thì hiện biểu tượng Lướt mờ
+    const d = document.createElement('div'); d.className = 'slot mv' + (selMv ? ' on' : '');
+    const ic = iconCanvas(selMv || 'dash'); if (!selMv) ic.style.opacity = .35; d.appendChild(ic);
+    if (selMv) d.onclick = () => { selMv = null; $('cmsg').textContent = ''; renderChest(); };
+    sl.appendChild(d);
+  }
+  $('cnt').textContent = 'Đã chọn ' + sel.filter(Boolean).length + '/5' + (selMv ? ' + Thân Pháp' : '');
 }
 
 // ================= HIỆU ỨNG TRẠNG THÁI (buff / debuff): hàng icon vuông ở góc trên-trái =================
@@ -897,6 +919,48 @@ function drawWind(T) {
     cx.restore();
   });
 }
+// Lăng Ba Vi Bộ: mỗi lần nhảy server gửi một hiệu ứng {tp, o, x1,y1 -> x2,y2}. Client: bóng mờ tại chỗ cũ, người chơi biến mất rồi hiện lại (mờ dần vào) tại chỗ mới,
+// vòng sóng + hạt + ngôi sao lóe. Không vẽ chuyển động trượt giữa các điểm (chỉ có một vệt mờ rất ngắn nối điểm cũ - mới).
+const TPSTAR = new Image();
+TPSTAR.src = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADUAAAAcCAMAAAD2mwe8AAAASFBMVEVUIP5MHP4vCf7v6P4xDv5OIv5NHv2ZaP81B/6wlP52Tf7Rsv8mG/9lTf9gVv96Wf+ck/+BZv/Euf8AAAAtCP4PA/4tB/4wFP4HS/y2AAAAGHRSTlPlmZn9ZmYz+Nnw3vczM2aZmZlmADMzZjPIXxJAAAAB10lEQVR42p2UjW7bMAyERYnUj5203UxK7/+mO8pL6yVO0YUBDNjhJ56OlML2SoTnf4m+QF1foqzn/6RoqFkQU9XTig9URgWkGqhoM35AmSLLTFm4LJGE1YZ+T6mXMBEiiRQbqEBMojqGq6Cc84ES8udlDDMmzxTu3Sk2/IbmT+3HWlkg6wKkd2KgBqbWVGqNseNVJT9RaEM+0kLSO3OPoYaQWkBELKVDZJxROnhJKbXFE6unl5RKmVxn3UTOa5m9f0SvM6GyYo20lgCVzAw/ho47Ct9GFrau0EdgWrpF85g1SeSvIRmUwGpfvdDocHD5IjwAoBGMZWcrP6ndi3G5DJ+gzlTnpm6M+4hAL9FNPSjU63VTzvjmGEyvYSn7toJj2C0RvOTbfAU0T6j83rz9kG1wPa2eHNJkAs0H6sUY5e3NLRjh2HZvi8GOllpZdmo24SvaOl25m0MJ7+Tmw/7aln1LRO5RaejFgnK/WPV+5iEXERkY5jBG+Ifp1b0fs+uNOj2eSj8mPsNhLTUQzHOLtM99ud4IMY+UzkDOElygv2w3EMFT8NkFMDk/y07cziTOwr6gZnly2zhFvE8DziKmLZDNz8fZOLuj/rlnRs4/u0XzeOXu/Sb+ALPYVCFLMoJ/AAAAAElFTkSuQmCC'; // ngôi sao cắt từ ảnh tham chiếu (đã tách nền)
+const TPS_W = 53, TPS_H = 28;
+const TP_VAN = 38, TP_FADE = 34, TP_AFTER = 320, TP_STAR = 300, TP_STREAK = 150; // ms: biến mất, hiện dần, bóng mờ, ngôi sao, vệt nối
+const TP_COLS = ['#ffffff', '#cfc8ff', '#8a7aff', '#4a3ad8'];
+const tpFx = new Map(); // id hiệu ứng -> { o, x1, y1, x2, y2, t0 } (đơn vị màn hình)
+function addTp(f, T) {
+  if (tpFx.has(f.id)) return;
+  const e = { o: f.o, x1: f.x1 / 4, y1: f.y1 / 4, x2: f.x2 / 4, y2: f.y2 / 4, t0: T }; tpFx.set(f.id, e);
+  rings.push({ x: e.x1, y: e.y1 + 3, t0: T, c: '#8a7aff', r0: 3, r1: 9, life: 220 }); burst(e.x1, e.y1, 6, 40, TP_COLS, 260, 1);   // chỗ rời đi
+  rings.push({ x: e.x2, y: e.y2 + 3, t0: T, c: '#cfc8ff', r0: 2, r1: 12, life: 280 }); burst(e.x2, e.y2, 8, 55, TP_COLS, 300, 1); // chỗ xuất hiện
+}
+function tpAlpha(i, T) { // độ rõ của nhân vật i: biến mất ngay lúc nhảy rồi hiện dần
+  let a = 1;
+  tpFx.forEach(e => { if (e.o !== i) return; const t = T - e.t0; if (t < TP_VAN) a = 0; else if (t < TP_VAN + TP_FADE) a = Math.min(a, (t - TP_VAN) / TP_FADE); });
+  return a;
+}
+function drawTp(T, front) { // front = false: bóng mờ + vệt (dưới nhân vật); front = true: ngôi sao (trên nhân vật), đồng thời dọn hiệu ứng hết hạn
+  tpFx.forEach((e, id) => {
+    const t = T - e.t0;
+    if (front) {
+      if (t > TP_AFTER + 60) { tpFx.delete(id); return; }
+      if (t < TP_STAR && TPSTAR.naturalWidth) {
+        const sc = .55 + .6 * Math.min(1, t / 90), w = Math.round(TPS_W * sc), h = Math.round(TPS_H * sc);
+        L.globalAlpha = 1 - (t / TP_STAR) * (t / TP_STAR);
+        L.drawImage(TPSTAR, 0, 0, TPS_W, TPS_H, Math.round(e.x2 - w / 2), Math.round(e.y2 - 3 - h / 2), w, h);
+        L.globalAlpha = 1;
+      }
+      return;
+    }
+    if (t < TP_STREAK) { L.globalAlpha = .4 * (1 - t / TP_STREAK); pline(e.x1, e.y1 - 3, e.x2, e.y2 - 3, '#a89cff', 1); L.globalAlpha = 1; }
+    if (t < TP_AFTER) {
+      const A = pve && e.o !== me ? DUMMY_APP : appOf(pinfo[e.o].c), K = Math.max(1, Math.round(ZOOM * A.s)) / ZOOM, d = disp[e.o] || {};
+      L.globalAlpha = .55 * (1 - t / TP_AFTER); L.globalCompositeOperation = 'lighter'; // sáng như bóng ma, nhẹ cho máy yếu
+      L.drawImage(A.get(0, d.flip || 0), snapPx(e.x1) - A.w / 2 * K, snapPx(e.y1) + 4 - A.h * K, A.w * K, A.h * K);
+      L.globalCompositeOperation = 'source-over'; L.globalAlpha = 1;
+    }
+  });
+}
+
 // Đánh thường: 5 khung vung (bám theo người tung, giữ hướng ngắm lúc bấm) + 3 khung va chạm tại mục tiêu khi trúng.
 // Hướng ngắm sang trái thì lật ngang để nhát chém không bị lộn ngược. Đuôi nhát chém ở (SL_AX, SL_AY) so với tâm người tung (+x = hướng ngắm).
 const SL_TIMES = [35, 40, 50, 70, 70], HIT_TIMES = [60, 80, 100], HIT_DELAY = 70; // ms mỗi khung; va chạm hiện chậm HIT_DELAY ms để khớp lúc nhát chém tới nơi
@@ -973,7 +1037,7 @@ function rs() {
 addEventListener('resize', rs); window.visualViewport?.addEventListener('resize', rs); rs();
 const snapPx = v => Math.round(v * ZOOM) / ZOOM;
 function camAxis(c, view, size, over) { return view >= size + over * 2 ? (size - view) / 2 : Math.max(-over, Math.min(size + over - view, c - view / 2)); }
-let lastT = 0;
+let lastT = 0, camCur = null, camSm = null, camUntil = 0, camTj = 0;
 
 function frame(T) {
   requestAnimationFrame(frame);
@@ -995,8 +1059,15 @@ function frame(T) {
     if (i === me) { const q = predict(now); return { x: q.x + err.x, y: q.y + err.y }; }
     return lerpPos(V.a.p[i], V.b.p[i], V.k);
   });
-  const camX = snapPx(camAxis(snapPx(pos[me].x / 4), cv.width / ZOOM, PW, OVER_X));
-  const camY = snapPx(camAxis(snapPx(pos[me].y / 4), cv.height / ZOOM, PH, OVER_Y));
+  // camera: bình thường bám vị trí mình; ngay sau mỗi lần dịch chuyển thì trôi mượt tới vị trí mới (tránh giật hình), xong thì bám lại như cũ
+  const mtj = mp.tj | 0;
+  if (camCur && mtj !== camTj) { camSm = { x: camCur.x, y: camCur.y }; camUntil = T + 450; }
+  camTj = mtj;
+  let cpos = pos[me];
+  if (camSm && T < camUntil) { const ck = 1 - Math.exp(-dt * 14); camSm.x += (cpos.x - camSm.x) * ck; camSm.y += (cpos.y - camSm.y) * ck; cpos = camSm; } else camSm = null;
+  camCur = { x: cpos.x, y: cpos.y };
+  const camX = snapPx(camAxis(snapPx(cpos.x / 4), cv.width / ZOOM, PW, OVER_X));
+  const camY = snapPx(camAxis(snapPx(cpos.y / 4), cv.height / ZOOM, PH, OVER_Y));
   const [shx, shy] = shakeOff(T);
   cx.setTransform(ZOOM, 0, 0, ZOOM, -Math.round((camX + shx) * ZOOM), -Math.round((camY + shy) * ZOOM));
   cx.drawImage(ground, 0, 0);
@@ -1037,7 +1108,8 @@ function frame(T) {
   drawTargeting(T, pos[me], mp);
   const lines = mine('f');
   lines.forEach(f => {
-    if (f.w === 90) addWind(f, T);
+    if (f.tp) addTp(f, T);
+    else if (f.w === 90) addWind(f, T);
     else addSlash(f, T);
   });
 
@@ -1053,6 +1125,8 @@ function frame(T) {
     [['#e0452b', 17], ['#ffb02e', 12], [(T / 80 | 0) % 2 ? '#fff09a' : '#fff', 6]].forEach(([c, r]) => { L.fillStyle = c; discP(0, 0, r); L.fill(); });
     cx.restore();
   });
+
+  drawTp(T, false); // bóng mờ + vệt của Lăng Ba Vi Bộ
 
   // bóng mờ (afterimage) khi lướt
   [0, 1].forEach(i => {
@@ -1075,7 +1149,7 @@ function frame(T) {
     if (dir.x < -.15) d.flip = 1; else if (dir.x > .15) d.flip = 0;
     const mv = i === me ? (Math.hypot(mx, my) > 0 && !(p.fz > 0 || p.rs > 0)) : T - d.walk < 100;
     const isDummy = pve && i !== me;
-    const dead = p.rs > 0, flip = d.flip, fr = mv ? (T / 140 | 0) & 1 : 0;
+    const dead = p.rs > 0, flip = d.flip, fr = mv ? (T / 140 | 0) & 1 : 0, ta = tpAlpha(i, T); // ta: độ rõ khi dịch chuyển
     const A = isDummy ? DUMMY_APP : appOf(pinfo[i].c), K = Math.max(1, Math.round(ZOOM * A.s)) / ZOOM, top = 4 - A.h * K; // mỗi pixel sprite = số nguyên pixel màn hình
     // đang lướt: vòng bụi lúc bắt đầu, bóng mờ dọc đường đi, bụi dưới chân
     const dashing = !dead && (i === me ? (now - dashLocalAt < G.DASH_MS + 30 || p.dl > 0) : p.dl > 0);
@@ -1087,11 +1161,11 @@ function frame(T) {
     }
     d.dash = dashing;
     cx.save(); cx.translate(snapPx(q.x / 4), snapPx(q.y / 4));
-    L.globalAlpha = .3; px(-6, 3, '#000', 12, 2);
+    L.globalAlpha = .3 * ta; px(-6, 3, '#000', 12, 2);
     // hướng ngắm của đối thủ
     if (i !== me && !dead && !isDummy) { L.globalAlpha = .8; px(Math.cos(Math.atan2(dir.y, dir.x)) * 13 - 1, Math.sin(Math.atan2(dir.y, dir.x)) * 13 - 1, '#ff8a6a', 2, 2); }
     if (i === me && !dead && !TH.on) drawAim(now, p);
-    L.globalAlpha = dead ? .35 : 1;
+    L.globalAlpha = (dead ? .35 : 1) * ta;
     L.drawImage(A.get(fr, flip), -A.w / 2 * K + (att(i) ? (flip ? -2 : 2) : 0), top + (A.bob && fr ? -K : 0), A.w * K, A.h * K);
     if (p.fz > 0) {
       if (FRZ.naturalWidth) { // bông tuyết động trên người bị băng (không còn khung chữ nhật xanh)
@@ -1124,7 +1198,7 @@ function frame(T) {
   });
 
   // nhát chém + va chạm của đánh thường (vẽ trên nhân vật để luôn nhìn rõ)
-  drawSlash(T, pos); drawHits(T);
+  drawSlash(T, pos); drawHits(T); drawTp(T, true);
   zs.forEach(z => { if (z.k === 'thunder') strikeBolt(z, T, Math.round(z.x / 4), Math.round(z.y / 4)); else if (z.k === 'qi' && pos[z.o]) strikeQi(z, pos[z.o], T); });
 
   // vòng sóng + hạt
@@ -1160,8 +1234,10 @@ function frame(T) {
   });
   updateStatus(now, mp);
   // nút lướt: phủ tối theo hồi chiêu + số giây còn lại; nháy sáng khi sẵn sàng
-  const dRem = dashRem(now), dRows = dRem > 0 ? Math.max(1, Math.ceil(dRem / G.DASH_CD * 14)) : 0;
-  if (dashBtn.key !== dRows) { dashBtn.key = dRows; drawSkill(dashBtn.g, 'dash', dRows); L = lc; }
+  const tpOn = mp.mv === 'langba'; // đã trang bị Lăng Ba Vi Bộ (ô Thân Pháp): nút Lướt trở thành nút này, hồi chiêu 5s của server
+  const dRem = tpOn ? Math.max(0, mp.mc - (now - recvAt)) : dashRem(now), dFull = tpOn ? (G.SK.langba.cd || G.CD) : G.DASH_CD;
+  const dRows = dRem > 0 ? Math.max(1, Math.ceil(dRem / dFull * 14)) : 0, dKey = (tpOn ? 'L' : 'D') + dRows;
+  if (dashBtn.key !== dKey) { dashBtn.key = dKey; drawSkill(dashBtn.g, tpOn ? 'langba' : 'dash', dRows); L = lc; }
   const dTxt = dRem > 0 ? String(Math.ceil(dRem / 1000)) : ''; if (dashBtn.ct.textContent !== dTxt) dashBtn.ct.textContent = dTxt;
   dashBtn.b.style.opacity = (mp.fz > 0 || mp.rs > 0) ? .5 : '';
   if (dashBtn.cd && dRem === 0) { dashBtn.b.classList.remove('rdy'); void dashBtn.b.offsetWidth; dashBtn.b.classList.add('rdy'); }
