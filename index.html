@@ -172,7 +172,7 @@ function on(m) {
     me = m.me; S = null; floats = []; parts = []; rings = []; disp = [{}, {}]; playing = true;
     resetSync(); releaseAll(); aim.x = me ? -1 : 1; aim.y = 0; fxClear();
     // hàng hiệu ứng trạng thái: phòng tập có nút Thoát ở trên nên dời xuống dưới nút
-    pve = !!m.pve; fxRow.style.top = pve ? '76px' : '40px'; chestPos = m.chest || G.CHEST; ground = mkGround(chestPos); windFx.clear(); slashFx.clear(); tpFx.clear(); camCur = camSm = null; camTj = 0; hitFx = []; boomDone.clear(); shake.amp = 0;
+    pve = !!m.pve; fxRow.style.top = pve ? '76px' : '40px'; chestPos = m.chest || G.CHEST; ground = mkGround(chestPos); windFx.clear(); slashFx.clear(); tpFx.clear(); kaView.clear(); kaGhost = []; camCur = camSm = null; camTj = 0; hitFx = []; boomDone.clear(); shake.amp = 0;
     $('lobby').classList.remove('on'); $('ui').classList.add('on');
     $('info').textContent = pve ? 'Phòng tập' : 'Phòng ' + m.code;
     $('exitBtn').style.display = pve ? 'block' : 'none';
@@ -435,9 +435,10 @@ const ICON = {
   poison: ['...q...', '..qpq..', '.qpppq.', '.qpwpq.', '.qpppq.', '..qpq..', '...q...'],
   tamkhi: ['...w...', '..www..', '...w...', '.c.Y.r.', 'ccC.orr', 'cCc.rrr', '.cc.rr.'],
   dash: ['b..w...', '.b..w..', '..b..w.', '...b..w', '..b..w.', '.b..w..', 'b..w...'],
-  langba: ['.wwwww.', '....wv.', '...wv..', '..wwv..', '.wv....', 'wv.....', 'wwwww..']
+  langba: ['.wwwww.', '....wv.', '...wv..', '..wwv..', '.wv....', 'wv.....', 'wwwww..'],
+  kiemanh: ['.....wv', '....wv.', '...wv..', 'V.wv...', '.Vv....', 'V.V....', 'V......']
 };
-const TINT = { thunder: '#2f3590', fireball: '#9a3a18', ice: '#2a6a9a', vitality: '#2a7a38', wind: '#4a7a9a', poison: '#6a3a8a', tamkhi: '#3a3470', dash: '#3a5f9f', langba: '#3a2f9a' };
+const TINT = { thunder: '#2f3590', fireball: '#9a3a18', ice: '#2a6a9a', vitality: '#2a7a38', wind: '#4a7a9a', poison: '#6a3a8a', tamkhi: '#3a3470', dash: '#3a5f9f', langba: '#3a2f9a', kiemanh: '#2c2478' };
 function btnDisc(c, S, inset) { c.beginPath(); const r = S / 2 - inset; for (let y = 0; y < S; y++) { const dy = y + .5 - S / 2; if (Math.abs(dy) > r) continue; const hw = Math.sqrt(r * r - dy * dy); const x0 = Math.round(S / 2 - hw), x1 = Math.round(S / 2 + hw); c.rect(x0, y, x1 - x0, 1); } }
 function drawSkill(g, id, rows) {
   L = g; g.clearRect(0, 0, 14, 14);
@@ -573,7 +574,7 @@ const TREE = [
     { id: 'amduong', name: 'Âm Dương',  col: '#cfcfcf', sk: [] },
     { id: 'quang',   name: 'Quang',     col: '#ffe14d', sk: [] },
     { id: 'am',      name: 'Ám',        col: '#7a4a9a', sk: [] },
-    { id: 'kiem',    name: 'Kiếm Đạo',  col: '#c0c8d8', sk: [] },
+    { id: 'kiem',    name: 'Kiếm Đạo',  col: '#c0c8d8', sk: ['kiemanh'] },
     { id: 'huyet',   name: 'Huyết',     col: '#b0202a', sk: [] },
     { id: 'bienhoa', name: 'Biến Hóa',  col: '#d070d0', sk: [] },
     { id: 'khi',     name: 'Khí',       col: '#9ab8ff', sk: ['tamkhi'] }
@@ -721,6 +722,7 @@ function impact(e, now) {
     rings.push({ x, y, t0: now, c: '#7be07b', r0: 3, r1: 13, life: 450 });
   } else if (e.k === 'drain') burst(x, y, 4, 14, ['#fff', '#e0452b', '#5a2a22'], 450, 1); // mất máu dần: vài hạt đỏ, không có hiệu ứng trúng đòn
   else if (e.k === 'poison') burst(x, y, 4, 14, TOX, 450, 2);
+  else if (e.k === 'kiem') { burst(x, y, 12, 55, KA_COLS, 320, 1); rings.push({ x, y, t0: now, c: '#cfc8ff', r0: 2, r1: 9, life: 220 }); } // Kiếm Ảnh trúng người
   else if (bv === 20) { burst(x, y, 28, 60, FIRE, 450, 2); rings.push({ x, y, t0: now, c: '#ffb02e', r0: 2, r1: 11, life: 300 }); }
   else if (bv === 35) { // sét trúng người: nổ mạnh
     burst(x, y, 34, 120, BOOM, 380, 2); burst(x, y, 22, 150, SPARK, 320, 1);
@@ -991,6 +993,101 @@ function drawHits(T) {
 }
 function crystal(x, y, h) { px(x, y - h, '#fff'); px(x - 1, y - h + 1, '#6ad8ff', 3, h - 1); px(x, y, '#2a7fd0'); }
 
+// ================= KIẾM ẢNH: các thanh kiếm ma xoay quanh người tung =================
+// Server gửi mỗi người p.ka = [[mã, góc tuyệt đối (rad), bán kính (đơn vị thế giới), tuổi (ms), ms còn lại]]; client chỉ vẽ: góc/bán kính đã được server làm mượt nên đội hình dàn lại không giật.
+// Kiếm của mình: lấy gói mới nhất + ngoại suy theo tốc độ quay (xuất hiện ngay khi bấm); kiếm đối thủ: nội suy giữa hai gói như nhân vật. Vị trí kiếm = vị trí HIỂN THỊ của chủ + (cos, sin) * bán kính nên luôn bám sát nhân vật.
+// Hình ảnh: bảng kiếm 28x7 lấy từ ảnh tham chiếu (đã tách nền, thu về lưới pixel của game, 1 texel = 1 pixel art), mũi kiếm hướng ra ngoài. Chỉ là hình ảnh: sát thương, tầm chạm, số kiếm tối đa và thời gian sống do server quyết định.
+const KAIMG = new Image(), KA_W = 28, KA_H = 7;
+let KA_SH = null, KA_TR = null;   // bản bóng tối (viền, giúp kiếm nổi trên nền sáng) và bản sáng mờ (vệt) tạo từ chính ảnh kiếm
+KAIMG.onload = () => {
+  const tint = c => { const k = document.createElement('canvas'); k.width = KA_W; k.height = KA_H; const g = k.getContext('2d'); g.drawImage(KAIMG, 0, 0); g.globalCompositeOperation = 'source-in'; g.fillStyle = c; g.fillRect(0, 0, KA_W, KA_H); return k; };
+  KA_SH = tint('#1b1360'); KA_TR = tint('#a898ff');
+};
+KAIMG.src = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABwAAAAHCAYAAAAbHC3MAAACaUlEQVR42nWSTUhTAQDHf++9+ba5ualbk6YyP8qPHKI80cwOiYc+wENQHRSTUp5Bp4KILkHXsEuXcn3QFwlGF61LhYcS1NorzINC4Fc6Mze/Zi7m9l4Hs4Tof/vDn//v8hP4T3y0cOhUtfLyWVCzIpHjqVEmw6OaRTTjSC1SlP0lau+b7o7sZJTPGHht6aSl5CsCOrF4WNNjEWIkCRubwNM/v9JfRBMwugXztWBLy6Xn1pXQ8KDNKxk+r8Na2ui0FTY2HVP7SgoVdS3iUxaXZ16smuT5TNmFyTBY/DE7v6/C6209cTkUDrm9ZjHDK8eXNbe1FmvST9QoRXAKZ8krblBPHq5Vu588rpLs6xQXFCk3rrUHIzMQN8CcAaIdwiGw2MGdCyPvwOmB9WXQYyAAehISm2ASwJwEZzokU2DkY4Lh/jltKtLfIVSU3Vce3T4TXJ8Ekw6RBVgOgb8OHHth/DXsLoDBt2B1bQHlVECExE8wyWBPBUkHiwSiDj83wG4D1y7IzoeUPECGzjYQBOE0DquHPfk2vo7NU5x9UJ1e/xC4d7PTML7JyOkQ3YCkAybegyUd4gJkF4M7C75PQHQFRN3AIieQJJClFDLSwAwszUJ0DZ73jWmf5rqrhJ2i+F1XsZiylODCea3MdV3peXAp2H4xULUWkfB6KtWpxVeBeGJJK68+3jUdGgjMjU9oFrMVw7RGLJok0+pEFj0UuBq66vw16moEBr487FhYGQqs6LHfAu2Qpj7vjrLdHGIbB0qGuqp9vSo0c7T+ruJ2t/5j85HKTmVLuK2U00yeqJIjncNHCwAN/gtsb34BAnTZK8/HI1kAAAAASUVORK5CYII=';
+const KA_COLS = ['#fff', '#cfc8ff', '#8a7aff', '#4a3ad8'];
+const KA_IN = 260, KA_OUT = 450; // ms: hiện ra / mờ dần trước khi hết hạn
+const kaView = new Map();        // mã kiếm -> { x, y, a, rem }: vị trí hiển thị ở khung hình trước, để dựng hiệu ứng khi kiếm biến mất
+let kaGhost = [], kaDraw = [];   // kiếm vừa bị xóa sớm (đang tan biến) / kiếm cần vẽ ở khung hình này
+function angLerp(a, b, k) { return a + (((b - a + Math.PI) % 6.2832 + 6.2832) % 6.2832 - Math.PI) * k; }
+function kaList(i, V, now) {
+  const out = [];
+  if (i === me) {
+    const e = Math.max(0, Math.min(150, now - recvAt));
+    (S.p[me].ka || []).forEach(k => out.push({ id: k[0], a: k[1] + G.KA_SPIN * e / 1000, r: k[2], age: k[3] + e, rem: k[4] - e }));
+    return out;
+  }
+  const pa = V.a.p[i].ka || [], pb = V.b === V.a ? [] : (V.b.p[i].ka || []), tt = Math.max(0, Math.min(100, V.t - V.a.st));
+  pa.forEach(k => {
+    const n = pb.find(o => o[0] === k[0]);
+    out.push({ id: k[0], a: n ? angLerp(k[1], n[1], V.k) : k[1] + G.KA_SPIN * tt / 1000, r: n ? k[2] + (n[2] - k[2]) * V.k : k[2], age: k[3] + tt, rem: k[4] - tt });
+  });
+  return out;
+}
+function kaSpawnFx(x, y, T) { rings.push({ x, y, t0: T, c: '#cfc8ff', r0: 2, r1: 12, life: 300 }); burst(x, y, 10, 45, KA_COLS, 320, 1); }
+// Gom kiếm của cả hai người cho khung hình này, phát hiệu ứng khi kiếm mới xuất hiện / bị xóa
+function kaCollect(V, now, T, pos) {
+  kaDraw = []; const seen = new Set();
+  [0, 1].forEach(i => {
+    const q = pos[i], ox = q.x / 4, oy = q.y / 4 - 2;
+    kaList(i, V, now).forEach(s => {
+      if (s.rem <= 0) return;
+      s.ox = ox; s.oy = oy; s.x = ox + Math.cos(s.a) * s.r / 4; s.y = oy + Math.sin(s.a) * s.r / 4; s.o = i;
+      seen.add(s.id);
+      let v = kaView.get(s.id);
+      if (!v) { kaView.set(s.id, v = {}); if (s.age < 400) kaSpawnFx(s.x, s.y, T); } // vào xem muộn thì không phát hiệu ứng xuất hiện
+      v.x = s.x; v.y = s.y; v.a = s.a; v.rem = s.rem;
+      kaDraw.push(s);
+    });
+  });
+  kaView.forEach((v, id) => {
+    if (seen.has(id)) return;
+    kaView.delete(id);
+    if (v.rem > KA_OUT + 60) { kaGhost.push({ x: v.x, y: v.y, a: v.a, t0: T }); burst(v.x, v.y, 8, 50, KA_COLS, 300, 1); } // bị thay thế / chủ chết: tan biến tại chỗ
+    else burst(v.x, v.y, 4, 24, KA_COLS, 300, 1);                                                                          // hết hạn: đã mờ dần, chỉ thêm vài hạt
+  });
+  if (kaDraw.length && Math.random() < .5) { const s = kaDraw[(Math.random() * kaDraw.length) | 0]; burst(s.x, s.y, 1, 14, KA_COLS, 380, 1); } // lấp lánh nhẹ
+}
+function kaSpr(img, a, x, y, al, sc) {
+  cx.save(); cx.translate(snapPx(x), snapPx(y)); cx.rotate(a); cx.scale(sc, sc); L.globalAlpha = al;
+  cx.drawImage(img, -KA_W / 2, -KA_H / 2); cx.restore();
+}
+function kaOne(s, T) {
+  const sp = Math.min(1, s.age / KA_IN), fo = Math.min(1, s.rem / KA_OUT), e = 1 - (1 - sp) * (1 - sp);
+  const sc = (.35 + .65 * e) * (.7 + .3 * fo), al = Math.min(1, sp * 1.3) * fo * (.86 + .14 * Math.sin(T / 70 + s.id * 2.1)) * .92;
+  if (al <= .02) return;
+  if (!KA_SH) { // ảnh chưa tải xong: vẽ tạm một vạch sáng
+    const c = Math.cos(s.a) * 10 * sc, n = Math.sin(s.a) * 10 * sc; L.globalAlpha = al; pline(s.x - c, s.y - n, s.x + c, s.y + n, '#a898ff', 2); L.globalAlpha = 1; return;
+  }
+  for (let j = 2; j >= 1; j--) { // vệt mờ phía sau (ngược chiều quay)
+    const ta = s.a - j * .2;
+    kaSpr(KA_TR, ta, s.ox + Math.cos(ta) * s.r / 4, s.oy + Math.sin(ta) * s.r / 4, al * .3 / j, sc * (1 - j * .05));
+  }
+  kaSpr(KA_SH, s.a, s.x, s.y, al * .55, sc * 1.2);
+  kaSpr(KAIMG, s.a, s.x, s.y, al, sc);
+}
+// pass sau (front = false): quầng xoáy dưới chân + kiếm ở nửa trên (khuất sau người); pass trước (front = true): kiếm ở nửa dưới + kiếm đang tan biến
+function drawKa(T, front) {
+  if (!front) {
+    const cnt = [0, 0], rr = [0, 0], cc = [0, 0];
+    kaDraw.forEach(s => { cnt[s.o]++; rr[s.o] += s.r; cc[s.o] = s; });
+    [0, 1].forEach(i => {
+      if (!cnt[i]) return;
+      const s = cc[i], r = Math.round(rr[i] / cnt[i] / 4), ph = (T / 110) | 0;
+      L.globalAlpha = .26; ring(Math.round(s.ox), Math.round(s.oy), r, '#6a5aff', true, ph);
+      L.globalAlpha = .16; ring(Math.round(s.ox), Math.round(s.oy), Math.max(4, r - 3), '#cfc8ff', true, -ph); L.globalAlpha = 1;
+    });
+  }
+  kaDraw.forEach(s => { if ((Math.sin(s.a) >= 0) === front) kaOne(s, T); });
+  if (front) {
+    kaGhost = kaGhost.filter(g => {
+      const t = (T - g.t0) / 260; if (t >= 1) return false;
+      if (KA_SH) kaSpr(KAIMG, g.a, g.x, g.y, .8 * (1 - t), 1 + .35 * t);
+      return true;
+    });
+  }
+  L.globalAlpha = 1;
+}
+
 // ================= VẼ =================
 // Vẽ thẳng lên canvas đủ độ phân giải: 1 pixel art = ZOOM pixel màn hình (số nguyên, không méo).
 // Vị trí được làm tròn theo pixel màn hình (không theo pixel art) nên di chuyển mượt.
@@ -1059,6 +1156,7 @@ function frame(T) {
     if (i === me) { const q = predict(now); return { x: q.x + err.x, y: q.y + err.y }; }
     return lerpPos(V.a.p[i], V.b.p[i], V.k);
   });
+  kaCollect(V, now, T, pos); // Kiếm Ảnh: gom kiếm của hai bên theo vị trí hiển thị
   // camera: bình thường bám vị trí mình; ngay sau mỗi lần dịch chuyển thì trôi mượt tới vị trí mới (tránh giật hình), xong thì bám lại như cũ
   const mtj = mp.tj | 0;
   if (camCur && mtj !== camTj) { camSm = { x: camCur.x, y: camCur.y }; camUntil = T + 450; }
@@ -1127,6 +1225,7 @@ function frame(T) {
   });
 
   drawTp(T, false); // bóng mờ + vệt của Lăng Ba Vi Bộ
+  drawKa(T, false); // Kiếm Ảnh: quầng xoáy + kiếm ở phía sau người
 
   // bóng mờ (afterimage) khi lướt
   [0, 1].forEach(i => {
@@ -1197,6 +1296,7 @@ function frame(T) {
     cx.restore();
   });
 
+  drawKa(T, true);  // Kiếm Ảnh: kiếm ở phía trước người + kiếm đang tan biến
   // nhát chém + va chạm của đánh thường (vẽ trên nhân vật để luôn nhìn rõ)
   drawSlash(T, pos); drawHits(T); drawTp(T, true);
   zs.forEach(z => { if (z.k === 'thunder') strikeBolt(z, T, Math.round(z.x / 4), Math.round(z.y / 4)); else if (z.k === 'qi' && pos[z.o]) strikeQi(z, pos[z.o], T); });
