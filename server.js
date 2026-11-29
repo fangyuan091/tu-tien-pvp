@@ -14,10 +14,13 @@ const PVE_SPAWN = { x: 350, y: 350 }, PVE_DUMMY = { x: W / 2, y: H / 2 }, PVE_CH
 // Lướt (dash): đi nhanh DASH_DIST đơn vị trong DASH_STEPS bước mô phỏng (9 bước = 150ms), hồi chiêu đúng 3 giây
 const DASH_DIST = 200, DASH_STEPS = 9, DASH_CD = 3000;
 const NAME_MAX = 12, CHAR_COUNT = 7; // tên tối đa 12 ký tự; số kiểu nhân vật (khớp với client)
+// Lôi Trạch: đánh xuống vùng mặt đất do người chơi chọn. Giữ nguyên sát thương 15 và bán kính vùng (= nửa bề rộng 75 của tia cũ) và tầm 450 (= độ dài tia cũ).
+// Tia sét rơi sau THUNDER_DELAY ms (đủ để thấy tia giáng xuống và là lúc tính sát thương); hiệu ứng kéo dài tổng cộng THUNDER_MS.
+const THUNDER_R = 37.5, THUNDER_RANGE = 450, THUNDER_DMG = 15, THUNDER_DELAY = 300, THUNDER_MS = 700;
 const POISON_HITS_OWNER = false; // Độc Địa có gây sát thương cho chính người dùng không
 const DEFAULT_SK = ['thunder', 'fireball', 'ice', 'vitality', 'wind'];
 const SK = {
-  thunder:  { name: 'Lôi Trạch', desc: 'Tia sét bắn thẳng theo hướng ngắm. Sát thương 15.' },
+  thunder:  { name: 'Lôi Trạch', desc: 'Giữ nút rồi kéo để chọn vùng, thả ra để sét giáng xuống vùng đó (trong tầm 450). Sát thương 15.' },
   fireball: { name: 'Hỏa Cầu',   desc: 'Bắn quả cầu lửa theo hướng ngắm. Sát thương 20.' },
   ice:      { name: 'Băng Tỏa',  desc: 'Vùng băng quanh bạn, đóng băng đối thủ trong vùng 3 giây.' },
   vitality: { name: 'Sinh Mộc',  desc: 'Hồi 30 HP (tối đa 100).' },
@@ -110,10 +113,22 @@ function line(room, p, len, w, d, c) {
     if (q !== p && !q.dead && dSeg(q.x, q.y, p.x, p.y, x2, y2) <= w / 2 + R) dmg(room, q, d);
   });
 }
-function cast(room, p, id) {
+// Vị trí sét do client gửi (tx, ty): chỉ nhận số hữu hạn, giới hạn trong tầm đánh quanh người tung và trong đấu trường (cả vùng nằm trọn trong tường)
+function thunderAt(p, m) {
+  const cl = (x, y) => [Math.max(THUNDER_R, Math.min(W - THUNDER_R, x)), Math.max(THUNDER_R, Math.min(H - THUNDER_R, y))];
+  let tx = +m.tx, ty = +m.ty;
+  if (!Number.isFinite(tx) || !Number.isFinite(ty)) { tx = p.x + p.dx * THUNDER_RANGE / 2; ty = p.y + p.dy * THUNDER_RANGE / 2; } // client cũ không gửi mục tiêu: lấy theo hướng ngắm
+  [tx, ty] = cl(tx, ty);
+  const vx = tx - p.x, vy = ty - p.y, d = Math.hypot(vx, vy);
+  if (d > THUNDER_RANGE) [tx, ty] = cl(p.x + vx / d * THUNDER_RANGE, p.y + vy / d * THUNDER_RANGE);
+  return { x: tx, y: ty };
+}
+function cast(room, p, id, m) {
   const now = Date.now();
-  if (id === 'thunder') line(room, p, 450, 75, 15, '#ffe14d');
-  else if (id === 'wind') line(room, p, 350, 90, 12, '#a8e6ff');
+  if (id === 'thunder') {
+    const t = thunderAt(p, m);
+    room.zones.push({ k: 'thunder', o: p, x: t.x, y: t.y, r: THUNDER_R, end: now + THUNDER_MS, hit: now + THUNDER_DELAY });
+  } else if (id === 'wind') line(room, p, 350, 90, 12, '#a8e6ff');
   else if (id === 'fireball') {
     room.proj.push({ id: room.nextId++, o: p, x: p.x + p.dx * (R + 10), y: p.y + p.dy * (R + 10),
                      vx: p.dx * 450, vy: p.dy * 450, end: now + 1500 });
@@ -162,6 +177,12 @@ function step(room) {
     return true;
   });
   room.zones = room.zones.filter(z => {
+    if (z.k === 'thunder' && z.hit && now >= z.hit) { // sét chạm đất: tính sát thương một lần, đúng vị trí người chơi lúc này
+      z.hit = 0;
+      room.players.forEach(q => {
+        if (q !== z.o && !q.dead && Math.hypot(q.x - z.x, q.y - z.y) <= z.r + R) dmg(room, q, THUNDER_DMG);
+      });
+    }
     if (now >= z.end) return false;
     if (z.k === 'poison' && now >= z.next) {
       z.next += 500;
@@ -259,12 +280,12 @@ function game(ws, m) {
     if (!id || now < (p.cdAt[id] || 0)) return;
     p.cdAt[id] = now + CD;
     setAim(p, m);
-    cast(room, p, id);
+    cast(room, p, id, m);
   }
 }
 
 wss.on('connection', ws => {
-  send(ws, { t: 'hello', W, H, R, SPEED, MAXHP, CD, CHEST, CHEST_RANGE, SK, DASH_DIST, DASH_MS: DASH_STEPS * STEP, DASH_CD });
+  send(ws, { t: 'hello', W, H, R, SPEED, MAXHP, CD, CHEST, CHEST_RANGE, SK, DASH_DIST, DASH_MS: DASH_STEPS * STEP, DASH_CD, THUNDER_R, THUNDER_RANGE, THUNDER_DELAY, THUNDER_MS });
   ws.on('message', raw => {
     let m; try { m = JSON.parse(raw); } catch { return; }
     if (!m || typeof m !== 'object') return;
