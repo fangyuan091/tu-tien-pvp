@@ -128,7 +128,7 @@ function cast(room, p, id, m) {
   if (id === 'thunder') {
     const t = thunderAt(p, m);
     room.zones.push({ k: 'thunder', o: p, x: t.x, y: t.y, r: THUNDER_R, end: now + THUNDER_MS, hit: now + THUNDER_DELAY });
-  } else if (id === 'wind') line(room, p, 350, 90, 12, '#a8e6ff');
+  } else if (id === 'wind') line(room, p, 350, 90, 50, '#a8e6ff');
   else if (id === 'fireball') {
     room.proj.push({ id: room.nextId++, o: p, x: p.x + p.dx * (R + 10), y: p.y + p.dy * (R + 10),
                      vx: p.dx * 450, vy: p.dy * 450, end: now + 1500 });
