@@ -26,6 +26,12 @@ const TP_DIST = 270, TP_W = 70, TP_HOP_STEPS = 5, TP_CD = 5000, TP_FX_MS = 450;
 // Hình học: kiếm nằm dọc theo bán kính, tâm kiếm cách người tung r = KA_R0 + KA_RN*(n-1) (n = số kiếm đang có), dài KA_LEN, nửa bề rộng KA_HALFW. Góc = pha chung (quay đều KA_SPIN rad/s) + độ lệch riêng của từng kiếm;
 // độ lệch và bán kính được làm mượt (KA_EASE) để khi số kiếm đổi thì đội hình tự dàn lại đều nhau, không nhảy.
 const KA_MAX = 7, KA_LIFE = 12000, KA_DMG = 7, KA_HIT_GAP = 600, KA_SPIN = 3.4, KA_R0 = 84, KA_RN = 4, KA_LEN = 104, KA_HALFW = 10, KA_EASE = 9;
+// Hỏa Cầu: tốc độ bay (đơn vị/giây). Khống Kiếm lấy tốc độ này làm chuẩn.
+const FIREBALL_SPEED = 450;
+// Khống Kiếm: phóng lần lượt các Kiếm Ảnh đang xoay lúc bấm, thanh cũ nhất trước. Thanh đầu rời đội hình ngay, các thanh sau cách nhau đúng KK_GAP_STEPS bước mô phỏng (18 bước = 300ms).
+// Lúc rời đội hình, vị trí xuất phát và hướng bay được chốt MỘT lần (nhắm vào vị trí đối thủ lúc đó). Kiếm đứng tại chỗ KK_WINDUP_STEPS bước (9 bước = 150ms, hoạt ảnh phóng)
+// rồi bay thẳng nhanh hơn Hỏa Cầu 30%, trúng người đầu tiên thì biến mất, trượt thì bay tới khi ra khỏi đấu trường. Vùng trúng = thân kiếm (KA_LEN, KA_HALFW).
+const KK_DMG = 8, KK_CD = 5000, KK_SPEED = FIREBALL_SPEED * 13 / 10, KK_GAP_STEPS = 18, KK_WINDUP_STEPS = 9;
 const POISON_HITS_OWNER = false; // Độc Địa có gây sát thương cho chính người dùng không
 const DEFAULT_SK = ['thunder', 'fireball', 'ice', 'vitality', 'wind'];
 const SK = {
@@ -37,6 +43,7 @@ const SK = {
   poison:   { name: 'Độc Địa',   desc: 'Vùng độc kéo dài 5 giây, gây sát thương dần cho đối thủ trong vùng.' },
   langba:   { name: 'Lăng Ba Vi Bộ', mv: true, cd: TP_CD, desc: 'Thân Pháp: biến mất rồi xuất hiện liên tiếp 3 lần theo đường chữ Z về hướng đang đi (đứng yên thì theo hướng ngắm), tiến tổng cộng 270. Thay thế kỹ năng Lướt (đúng vị trí nút Lướt), không chiếm ô trong 5 ô kỹ năng. Hồi chiêu 5 giây.' },
   kiemanh:  { name: 'Kiếm Ảnh', cd: 1500, desc: 'Triệu hồi 1 thanh kiếm ma xoay quanh và bám theo bạn trong 12 giây, mỗi lần chạm đối thủ gây 7 sát thương. Tối đa 7 kiếm cùng lúc, đầy thì thanh cũ nhất biến mất. Hồi chiêu 1,5 giây.' },
+  khongkiem: { name: 'Khống Kiếm', cd: KK_CD, desc: 'Phóng lần lượt các Kiếm Ảnh đang xoay quanh bạn về phía đối thủ, mỗi 0,3 giây một thanh. Kiếm bay thẳng, không đuổi theo, mỗi thanh gây 8 sát thương. Cần có Kiếm Ảnh mới dùng được. Hồi chiêu 5 giây.' },
   tamkhi:   { name: 'Tam Khí Quy Lai', cd: 15000, desc: 'Hồi ngay 50 HP, sau đó mất dần 6 HP mỗi 1,5 giây (tổng mất tối đa 60 HP, không tự gây chết). Tăng 50% sát thương gây ra trong 7 giây. Hồi chiêu 15 giây.' }
 };
 
@@ -94,7 +101,7 @@ function mkRoom(pub) {
 }
 function spawn(p) {
   const s = p.home || SPAWN[p.i];
-  p.x = s.x; p.y = s.y; p.hp = MAXHP; p.frozen = 0; p.dead = 0; p.dash = null; p.tp = null; p.mx = p.my = 0; p.next = null; p.fx = []; p.swords = [];
+  p.x = s.x; p.y = s.y; p.hp = MAXHP; p.frozen = 0; p.dead = 0; p.dash = null; p.tp = null; p.mx = p.my = 0; p.next = null; p.fx = []; p.swords = []; p.kk = null;
 }
 function join(ws, room, prof) {
   const i = room.players.length;
@@ -168,7 +175,7 @@ function dmg(room, p, v, k, src) {   // k: loại đòn, để client chọn đ�
   const ev = { x: p.x, y: p.y - R, v, c: 'd', k };
   if (v !== base) ev.b = base;
   room.ev.push(ev);
-  if (p.hp === 0) { p.dead = Date.now() + RESPAWN; p.frozen = 0; p.mx = p.my = 0; p.dash = null; p.tp = null; p.fx = []; p.swords = []; }
+  if (p.hp === 0) { p.dead = Date.now() + RESPAWN; p.frozen = 0; p.mx = p.my = 0; p.dash = null; p.tp = null; p.fx = []; p.swords = []; p.kk = null; }
 }
 function dSeg(px, py, x1, y1, x2, y2) {
   const vx = x2 - x1, vy = y2 - y1, l2 = vx * vx + vy * vy;
@@ -231,7 +238,8 @@ function kaCast(room, p, now) {
   const sw = p.swords, n = sw.length;
   const s = { id: room.nextId++, born: now, end: now + KA_LIFE, o: 0, to: 0, r: 0, hit: [false, false], at: [0, 0] };
   if (n >= KA_MAX) {                     // đã đủ 7: xóa thanh cũ nhất, thanh mới thế đúng chỗ đó (đội hình không phải dịch chuyển)
-    let oi = 0; for (let i = 1; i < n; i++) if (sw[i].born < sw[oi].born) oi = i;
+    let oi = -1; for (let i = 0; i < n; i++) if (!sw[i].kk && (oi < 0 || sw[i].born < sw[oi].born)) oi = i; // không thay thanh đang chờ Khống Kiếm phóng
+    if (oi < 0) return;
     const old = sw[oi]; s.o = old.o; s.to = old.to; s.r = old.r; sw[oi] = s;
     return;
   }
@@ -265,6 +273,48 @@ function kaStep(room, p, now) {
     }
   }
 }
+// ---- Khống Kiếm ----
+// Chốt danh sách kiếm đang xoay lúc bấm (kiếm triệu hồi sau đó không tính) rồi phóng thanh đầu ngay.
+function kkCast(room, p, now) {
+  const list = p.swords.filter(s => now < s.end).sort((a, b) => a.born - b.born || a.id - b.id);
+  if (!list.length) return;
+  list.forEach((s, k) => {
+    s.kk = true; // đang chờ phóng: không được hết hạn trước lượt (dư 600ms để client không làm mờ kiếm đang chờ)
+    s.end = Math.max(s.end, now + k * KK_GAP_STEPS * STEP + 600);
+  });
+  p.kk = { ids: list.map(s => s.id), wait: 0 };
+  kkLaunch(room, p);
+}
+// Lấy đúng một thanh ra khỏi đội hình và biến nó thành đạn (giữ nguyên mã để client nối hoạt ảnh và không tạo trùng)
+function kkLaunch(room, p) {
+  const q = p.kk; let s = null;
+  while (q.ids.length && !s) { const id = q.ids.shift(); s = p.swords.find(w => w.id === id) || null; }
+  if (!q.ids.length) p.kk = null; else q.wait = KK_GAP_STEPS;
+  if (!s) return;
+  const a = kaPhase(room) + s.o, x = p.x + Math.cos(a) * s.r, y = p.y + Math.sin(a) * s.r;
+  p.swords = p.swords.filter(w => w !== s);
+  kaLayout(p.swords);
+  const t = room.players.find(o => o !== p);
+  let dx = t.x - x, dy = t.y - y, d = Math.hypot(dx, dy);
+  if (d < 1) { dx = p.dx; dy = p.dy; d = Math.hypot(dx, dy) || 1; } // đối thủ nằm đúng tâm kiếm: bay theo hướng ngắm
+  dx /= d; dy /= d;
+  room.proj.push({ k: 'kk', id: s.id, o: p, x, y, x0: x, y0: y, vx: dx * KK_SPEED, vy: dy * KK_SPEED, a: Math.atan2(dy, dx), t0: room.simT, wait: KK_WINDUP_STEPS });
+}
+function kkStep(room, p) {
+  if (p.kk && --p.kk.wait <= 0) kkLaunch(room, p);
+}
+// Một bước bay của kiếm đã phóng; trả về false khi kiếm kết thúc
+function kkFly(room, b, dt) {
+  if (b.wait > 0) { b.wait--; return true; } // đang chạy hoạt ảnh phóng: đứng tại chỗ, chưa gây sát thương
+  const ux = b.vx / KK_SPEED, uy = b.vy / KK_SPEED, h = KA_LEN / 2;
+  const tx = b.x - ux * h, ty = b.y - uy * h;  // đuôi kiếm trước bước này
+  b.x += b.vx * dt; b.y += b.vy * dt;
+  for (const q of room.players) { // quét cả đoạn thân kiếm đi qua trong bước này nên không xuyên qua người
+    if (q !== b.o && !q.dead && dSeg(q.x, q.y, tx, ty, b.x + ux * h, b.y + uy * h) <= KA_HALFW + R) { dmg(room, q, KK_DMG, 'kk', b.o); return false; }
+  }
+  // chỉ bỏ khi đã ra ngoài và đang bay xa thêm: kiếm xuất phát ngoài tường (chủ đứng sát tường) vẫn bay vào được
+  return !((b.x < 0 && b.vx <= 0) || (b.x > W && b.vx >= 0) || (b.y < 0 && b.vy <= 0) || (b.y > H && b.vy >= 0));
+}
 function cast(room, p, id, m) {
   const now = Date.now();
   if (id === 'thunder') {
@@ -273,7 +323,7 @@ function cast(room, p, id, m) {
   } else if (id === 'wind') line(room, p, 350, 90, 12, '#a8e6ff');
   else if (id === 'fireball') {
     room.proj.push({ id: room.nextId++, o: p, x: p.x + p.dx * (R + 10), y: p.y + p.dy * (R + 10),
-                     vx: p.dx * 450, vy: p.dy * 450, end: now + 1500 });
+                     vx: p.dx * FIREBALL_SPEED, vy: p.dy * FIREBALL_SPEED, end: now + 1500 });
   } else if (id === 'ice') {
     room.zones.push({ k: 'ice', o: p, x: p.x, y: p.y, r: 150, end: now + 800 });
     room.players.forEach(q => {
@@ -290,6 +340,8 @@ function cast(room, p, id, m) {
     p.tp = { pts: tpPath(p, m), n: 0, wait: 1 }; // bước đầu ở bước mô phỏng kế tiếp
   } else if (id === 'kiemanh') {
     kaCast(room, p, now);
+  } else if (id === 'khongkiem') {
+    kkCast(room, p, now);
   } else if (id === 'tamkhi') {
     heal(room, p, QI_HEAL_NOW);                  // hồi ngay (không vượt MAXHP)
     applyFx(room, p, 'qi_drain');                // mất dần HP (debuff): theo dõi riêng
@@ -324,6 +376,7 @@ function step(room) {
   });
   room.players.forEach(p => kaStep(room, p, now)); // kiếm bám theo vị trí mới nhất của chủ
   room.proj = room.proj.filter(b => {
+    if (b.k === 'kk') return kkFly(room, b, dt);
     b.x += b.vx * dt; b.y += b.vy * dt;
     if (now > b.end || b.x < 0 || b.x > W || b.y < 0 || b.y > H) return false;
     for (const q of room.players) {
@@ -331,6 +384,7 @@ function step(room) {
     }
     return true;
   });
+  room.players.forEach(p => kkStep(room, p)); // sau phần đạn: thanh vừa phóng bắt đầu tính từ bước kế tiếp
   room.zones = room.zones.filter(z => {
     if (z.k === 'thunder' && z.hit && now >= z.hit) { // sét chạm đất: tính sát thương một lần, đúng vị trí người chơi lúc này
       z.hit = 0;
@@ -371,7 +425,9 @@ function snapshot(room) {
       fx: p.fx.map(e => [e.id, Math.max(0, e.end - now), e.dur]),  // hiệu ứng trạng thái: [loại, ms còn lại, tổng ms]
       ka: p.swords.map(s => [s.id, +kaNorm(ph + s.o).toFixed(2), Math.round(s.r), now - s.born, Math.max(0, s.end - now)])  // Kiếm Ảnh: [mã, góc tuyệt đối (rad), bán kính, tuổi (ms), ms còn lại]
     })),
-    b: room.proj.map(b => [Math.round(b.x), Math.round(b.y), b.id]),
+    b: room.proj.filter(b => !b.k).map(b => [Math.round(b.x), Math.round(b.y), b.id]),
+    // Khống Kiếm: chỉ gửi thông số đã chốt lúc phóng [mã (= mã Kiếm Ảnh), chủ, x0, y0, góc bay, thời điểm phóng theo đồng hồ mô phỏng]; hai client tự tính cùng một quỹ đạo
+    kk: room.proj.filter(b => b.k === 'kk').map(b => [b.id, b.o.i, +b.x0.toFixed(1), +b.y0.toFixed(1), +b.a.toFixed(4), +b.t0.toFixed(1)]),
     z: room.zones.map(z => ({ k: z.k, o: z.o.i, x: z.x, y: z.y, r: z.r, l: z.end - now })),
     f: room.fx,
     ev: room.ev
@@ -445,6 +501,7 @@ function game(ws, m) {
   } else if (m.t === 'skill') {
     const id = p.sk[m.i | 0];
     if (!id || now < (p.cdAt[id] || 0)) return;
+    if (id === 'khongkiem' && !p.swords.some(s => now < s.end)) return; // không có Kiếm Ảnh: không làm gì, không tính hồi chiêu
     p.cdAt[id] = now + (SK[id].cd || CD); // kỹ năng có thể khai báo hồi chiêu riêng (SK[id].cd); không khai báo thì dùng CD chung
     setAim(p, m);
     cast(room, p, id, m);
@@ -452,7 +509,7 @@ function game(ws, m) {
 }
 
 wss.on('connection', ws => {
-  send(ws, { t: 'hello', W, H, R, SPEED, MAXHP, CD, CHEST, CHEST_RANGE, SK, DASH_DIST, DASH_MS: DASH_STEPS * STEP, DASH_CD, THUNDER_R, THUNDER_RANGE, THUNDER_DELAY, THUNDER_MS, QI_MS, KA_SPIN, KA_MAX, KA_LIFE, KA_LEN, KA_HALFW, FX: FX_PUBLIC });
+  send(ws, { t: 'hello', W, H, R, SPEED, MAXHP, CD, CHEST, CHEST_RANGE, SK, DASH_DIST, DASH_MS: DASH_STEPS * STEP, DASH_CD, THUNDER_R, THUNDER_RANGE, THUNDER_DELAY, THUNDER_MS, QI_MS, KA_SPIN, KA_MAX, KA_LIFE, KA_LEN, KA_HALFW, KK_SPEED, KK_WINDUP_MS: KK_WINDUP_STEPS * STEP, FX: FX_PUBLIC });
   ws.on('message', raw => {
     let m; try { m = JSON.parse(raw); } catch { return; }
     if (!m || typeof m !== 'object') return;

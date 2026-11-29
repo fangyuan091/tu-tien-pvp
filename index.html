@@ -172,7 +172,7 @@ function on(m) {
     me = m.me; S = null; floats = []; parts = []; rings = []; disp = [{}, {}]; playing = true;
     resetSync(); releaseAll(); aim.x = me ? -1 : 1; aim.y = 0; fxClear();
     // hàng hiệu ứng trạng thái: phòng tập có nút Thoát ở trên nên dời xuống dưới nút
-    pve = !!m.pve; fxRow.style.top = pve ? '76px' : '40px'; chestPos = m.chest || G.CHEST; ground = mkGround(chestPos); windFx.clear(); slashFx.clear(); tpFx.clear(); kaView.clear(); kaGhost = []; camCur = camSm = null; camTj = 0; hitFx = []; boomDone.clear(); shake.amp = 0;
+    pve = !!m.pve; fxRow.style.top = pve ? '76px' : '40px'; chestPos = m.chest || G.CHEST; ground = mkGround(chestPos); windFx.clear(); slashFx.clear(); tpFx.clear(); kaView.clear(); kaGhost = []; kkView.clear(); kkGhost = []; camCur = camSm = null; camTj = 0; hitFx = []; boomDone.clear(); shake.amp = 0;
     $('lobby').classList.remove('on'); $('ui').classList.add('on');
     $('info').textContent = pve ? 'Phòng tập' : 'Phòng ' + m.code;
     $('exitBtn').style.display = pve ? 'block' : 'none';
@@ -436,9 +436,10 @@ const ICON = {
   tamkhi: ['...w...', '..www..', '...w...', '.c.Y.r.', 'ccC.orr', 'cCc.rrr', '.cc.rr.'],
   dash: ['b..w...', '.b..w..', '..b..w.', '...b..w', '..b..w.', '.b..w..', 'b..w...'],
   langba: ['.wwwww.', '....wv.', '...wv..', '..wwv..', '.wv....', 'wv.....', 'wwwww..'],
-  kiemanh: ['.....wv', '....wv.', '...wv..', 'V.wv...', '.Vv....', 'V.V....', 'V......']
+  kiemanh: ['.....wv', '....wv.', '...wv..', 'V.wv...', '.Vv....', 'V.V....', 'V......'],
+  khongkiem: ['...v...', 'VVvwww.', '...v...', '.....v.', '.VVvwww', '.....v.', '.......']
 };
-const TINT = { thunder: '#2f3590', fireball: '#9a3a18', ice: '#2a6a9a', vitality: '#2a7a38', wind: '#4a7a9a', poison: '#6a3a8a', tamkhi: '#3a3470', dash: '#3a5f9f', langba: '#3a2f9a', kiemanh: '#2c2478' };
+const TINT = { thunder: '#2f3590', fireball: '#9a3a18', ice: '#2a6a9a', vitality: '#2a7a38', wind: '#4a7a9a', poison: '#6a3a8a', tamkhi: '#3a3470', dash: '#3a5f9f', langba: '#3a2f9a', kiemanh: '#2c2478', khongkiem: '#1f1a6a' };
 function btnDisc(c, S, inset) { c.beginPath(); const r = S / 2 - inset; for (let y = 0; y < S; y++) { const dy = y + .5 - S / 2; if (Math.abs(dy) > r) continue; const hw = Math.sqrt(r * r - dy * dy); const x0 = Math.round(S / 2 - hw), x1 = Math.round(S / 2 + hw); c.rect(x0, y, x1 - x0, 1); } }
 function drawSkill(g, id, rows) {
   L = g; g.clearRect(0, 0, 14, 14);
@@ -574,7 +575,7 @@ const TREE = [
     { id: 'amduong', name: 'Âm Dương',  col: '#cfcfcf', sk: [] },
     { id: 'quang',   name: 'Quang',     col: '#ffe14d', sk: [] },
     { id: 'am',      name: 'Ám',        col: '#7a4a9a', sk: [] },
-    { id: 'kiem',    name: 'Kiếm Đạo',  col: '#c0c8d8', sk: ['kiemanh'] },
+    { id: 'kiem',    name: 'Kiếm Đạo',  col: '#c0c8d8', sk: ['kiemanh', 'khongkiem'] },
     { id: 'huyet',   name: 'Huyết',     col: '#b0202a', sk: [] },
     { id: 'bienhoa', name: 'Biến Hóa',  col: '#d070d0', sk: [] },
     { id: 'khi',     name: 'Khí',       col: '#9ab8ff', sk: ['tamkhi'] }
@@ -723,6 +724,7 @@ function impact(e, now) {
   } else if (e.k === 'drain') burst(x, y, 4, 14, ['#fff', '#e0452b', '#5a2a22'], 450, 1); // mất máu dần: vài hạt đỏ, không có hiệu ứng trúng đòn
   else if (e.k === 'poison') burst(x, y, 4, 14, TOX, 450, 2);
   else if (e.k === 'kiem') { burst(x, y, 12, 55, KA_COLS, 320, 1); rings.push({ x, y, t0: now, c: '#cfc8ff', r0: 2, r1: 9, life: 220 }); } // Kiếm Ảnh trúng người
+  else if (e.k === 'kk') { burst(x, y, 16, 75, KA_COLS, 340, 1); rings.push({ x, y, t0: now, c: '#fff', r0: 2, r1: 10, life: 200 }, { x, y, t0: now, c: '#8a7aff', r0: 3, r1: 15, life: 300 }); } // Khống Kiếm trúng người
   else if (bv === 20) { burst(x, y, 28, 60, FIRE, 450, 2); rings.push({ x, y, t0: now, c: '#ffb02e', r0: 2, r1: 11, life: 300 }); }
   else if (bv === 35) { // sét trúng người: nổ mạnh
     burst(x, y, 34, 120, BOOM, 380, 2); burst(x, y, 22, 150, SPARK, 320, 1);
@@ -1088,6 +1090,84 @@ function drawKa(T, front) {
   L.globalAlpha = 1;
 }
 
+// ================= KHỐNG KIẾM: Kiếm Ảnh được phóng đi =================
+// Server gửi S.kk = [[mã (= mã Kiếm Ảnh), chủ, x0, y0, góc bay, thời điểm phóng theo đồng hồ mô phỏng]]. Quỹ đạo thẳng, tính từ đúng các thông số này nên hai máy giống nhau.
+// Mốc thời gian: kiếm đối thủ đi theo thời điểm nội suy (cùng lúc nó rời đội hình trên màn hình này). Kiếm của mình: hoạt ảnh phóng bắt đầu ngay theo gói mới nhất
+// (đội hình của mình cũng vẽ từ gói mới nhất), còn đoạn bay theo thời điểm nội suy để khớp với vị trí đối thủ và số sát thương đang hiển thị.
+// Bảng 17 khung lấy từ ảnh tham chiếu (đã tách nền, thu về lưới pixel của game): 0-3 phóng, 4-8 bay, 9-16 tan biến. Mỗi khung 56x24, tâm kiếm ở giữa, mũi hướng sang phải.
+const KKIMG = new Image(), KK_FW = 56, KK_FH = 24;
+KKIMG.src = 'data:image/png;base64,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';
+const KK_GONE_MS = 34;           // ms mỗi khung tan biến (8 khung)
+const kkView = new Map();        // mã kiếm -> trạng thái hiển thị
+let kkGhost = [], kkDraw = [];
+function kkCollect(V, now, T) {
+  const recs = new Map();
+  (V.a.kk || []).forEach(k => recs.set(k[0], k));
+  // kiếm của mình: thêm các thanh vừa phóng trong những gói mới hơn thời điểm hiển thị (kể cả thanh trúng rất sớm vẫn được vẽ đủ)
+  snaps.forEach(m => { if (m.st > V.a.st) (m.kk || []).forEach(k => { if (k[1] === me && k[5] >= V.a.st - 1) recs.set(k[0], k); }); });
+  const latest = S.st + Math.max(0, Math.min(150, now - recvAt));
+  kkDraw = [];
+  recs.forEach(([id, o, x0, y0, a, t0]) => {
+    let v = kkView.get(id);
+    if (!v) { // vừa phóng: lấy đúng vị trí + góc đang hiển thị trong đội hình làm điểm bắt đầu
+      const ox = x0 / 4, oy = y0 / 4 - 2, q = kaView.get(id);
+      kkView.set(id, v = { from: q ? { x: q.x, y: q.y, a: q.a } : { x: ox, y: oy, a }, fresh: !!q, flew: false });
+      if (q) { rings.push({ x: q.x, y: q.y, t0: T, c: '#fff', r0: 1, r1: 10, life: 200 }); burst(q.x, q.y, 6, 40, KA_COLS, 240, 1); }
+    }
+    kaView.delete(id); // thanh này rời đội hình vì được phóng, không phải bị phá: không chạy hiệu ứng tan biến của Kiếm Ảnh
+    const W = G.KK_WINDUP_MS, vt = Math.min(V.t, V.a.st + 100), age = vt - t0 - W;
+    const s = { id, a, v, ox: x0 / 4, oy: y0 / 4 - 2, age, p: Math.max(0, Math.min(1, ((o === me ? latest : V.t) - t0) / W)) };
+    const d = G.KK_SPEED * Math.max(0, age) / 1000 / 4;
+    s.d = d; s.x = s.ox + Math.cos(a) * d; s.y = s.oy + Math.sin(a) * d;
+    if (age > 0 && !v.flew) { v.flew = true; if (age < 150) rings.push({ x: s.ox, y: s.oy, t0: T, c: '#8a7aff', r0: 3, r1: 14, life: 240 }); } // bắt đầu bay
+    v.x = s.x; v.y = s.y; v.a = a; v.seen = T;
+    kkDraw.push(s);
+  });
+  kkView.forEach((v, id) => { // trúng đích hoặc bay khỏi đấu trường: tan biến tại chỗ
+    if (recs.has(id)) return;
+    kkView.delete(id);
+    if (T - v.seen < 300) kkGhost.push({ x: v.x, y: v.y, a: v.a, t0: T });
+  });
+}
+function kkFrame(i, x, y, a, al) {
+  if (!KKIMG.complete || !KKIMG.naturalWidth) return false;
+  cx.save(); cx.translate(snapPx(x), snapPx(y)); cx.rotate(a); L.globalAlpha = al;
+  cx.drawImage(KKIMG, i * KK_FW, 0, KK_FW, KK_FH, -KK_FW / 2, -KK_FH / 2, KK_FW, KK_FH); cx.restore(); L.globalAlpha = 1;
+  return true;
+}
+function drawKk(T) {
+  kkDraw.forEach(s => {
+    const c = Math.cos(s.a), n = Math.sin(s.a);
+    if (s.age <= 0) { // hoạt ảnh phóng: rời quỹ đạo, xoay mũi về hướng bay, kéo lùi lấy đà, lóe sáng
+      const p = s.p, m = 1 - Math.pow(1 - Math.min(1, p * 2), 2), r = 1 - Math.pow(1 - Math.min(1, p / .65), 2);
+      const f = s.v.from, pull = Math.sin(Math.PI * p) * 4;
+      const x = f.x + (s.ox - f.x) * m - c * pull, y = f.y + (s.oy - f.y) * m - n * pull, a = angLerp(f.a, s.a, r);
+      if (p < 1) ring(Math.round(x), Math.round(y), Math.round(13 - 9 * p), p < .5 ? '#fff' : '#cfc8ff', true, (T / 40) | 0);
+      if (p < .65 || !KKIMG.naturalWidth) { // còn là thanh Kiếm Ảnh đang xoay mũi
+        if (KA_SH) { kaSpr(KA_SH, a, x, y, .6, 1.3); kaSpr(KAIMG, a, x, y, 1, 1 + .15 * p); L.globalAlpha = 1; }
+        else pline(x - Math.cos(a) * 10, y - Math.sin(a) * 10, x + Math.cos(a) * 10, y + Math.sin(a) * 10, '#a898ff', 2);
+        if (p < .4) kkFrame(0, x, y, a, 1 - p);
+      } else kkFrame(p < .8 ? 2 : 3, x, y, a, 1);
+      return;
+    }
+    // đang bay: vệt mảnh phía sau (không dài quá quãng đã bay) + khung bay lặp
+    const len = Math.min(34, s.d);
+    for (let j = 0; j < 3; j++) {
+      const a0 = 12 + len * j / 3, a1 = 12 + len * (j + 1) / 3;
+      if (s.d < a0 - 12) break;
+      L.globalAlpha = .38 - j * .11; pline(s.x - c * a0, s.y - n * a0, s.x - c * a1, s.y - n * a1, j ? '#6a5aff' : '#cfc8ff', j ? 1 : 2);
+    }
+    L.globalAlpha = 1;
+    if (Math.random() < .35) burst(s.x - c * 14, s.y - n * 14, 1, 12, KA_COLS, 220, 1);
+    if (!kkFrame(s.age < 60 ? 4 : 5 + ((s.age / 55 | 0) % 4), s.x, s.y, s.a, 1)) pline(s.x - c * 13, s.y - n * 13, s.x + c * 13, s.y + n * 13, '#cfc8ff', 2);
+  });
+  kkGhost = kkGhost.filter(g => {
+    const i = (T - g.t0) / KK_GONE_MS | 0; if (i >= 8) return false;
+    kkFrame(9 + Math.max(0, i), g.x, g.y, g.a, .9);
+    return true;
+  });
+}
+
 // ================= VẼ =================
 // Vẽ thẳng lên canvas đủ độ phân giải: 1 pixel art = ZOOM pixel màn hình (số nguyên, không méo).
 // Vị trí được làm tròn theo pixel màn hình (không theo pixel art) nên di chuyển mượt.
@@ -1156,6 +1236,7 @@ function frame(T) {
     if (i === me) { const q = predict(now); return { x: q.x + err.x, y: q.y + err.y }; }
     return lerpPos(V.a.p[i], V.b.p[i], V.k);
   });
+  kkCollect(V, now, T);      // Khống Kiếm: phải chạy trước kaCollect để lấy vị trí cuối của thanh vừa rời đội hình
   kaCollect(V, now, T, pos); // Kiếm Ảnh: gom kiếm của hai bên theo vị trí hiển thị
   // camera: bình thường bám vị trí mình; ngay sau mỗi lần dịch chuyển thì trôi mượt tới vị trí mới (tránh giật hình), xong thì bám lại như cũ
   const mtj = mp.tj | 0;
@@ -1297,6 +1378,7 @@ function frame(T) {
   });
 
   drawKa(T, true);  // Kiếm Ảnh: kiếm ở phía trước người + kiếm đang tan biến
+  drawKk(T);        // Khống Kiếm: kiếm đang phóng / đang bay / đang tan
   // nhát chém + va chạm của đánh thường (vẽ trên nhân vật để luôn nhìn rõ)
   drawSlash(T, pos); drawHits(T); drawTp(T, true);
   zs.forEach(z => { if (z.k === 'thunder') strikeBolt(z, T, Math.round(z.x / 4), Math.round(z.y / 4)); else if (z.k === 'qi' && pos[z.o]) strikeQi(z, pos[z.o], T); });
