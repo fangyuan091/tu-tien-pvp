@@ -452,25 +452,25 @@ function burst(x, y, n, sp, cols, life, s) {
   if (parts.length > 450) parts.splice(0, parts.length - 450);
 }
 function rise(x, y, cols, life, s, sp) { parts.push({ x, y, vx: (Math.random() - .5) * 8, vy: -sp * (.5 + Math.random()), t0: performance.now(), life, cols, s }); }
-// Hiệu ứng va chạm chọn theo mức sát thương (20 lửa, 15 sét, 12 gió, 5 đánh thường, 2 độc). Đổi sát thương ở server thì sửa bảng này.
+// Hiệu ứng va chạm chọn theo mức sát thương (20 lửa, 15 sét, 12 gió, 5 đánh thường; độc nhận theo loại đòn). Đổi sát thương ở server thì sửa bảng này.
 function impact(e, now) {
   const x = e.x / 4, y = (e.y + G.R) / 4;
   if (e.c === 'h') {
     for (let i = 0; i < 18; i++) { const a = Math.random() * 6.283; rise(x + Math.cos(a) * 8, y + 2 + Math.sin(a) * 4, HEAL, 700, i % 3 ? 1 : 2, 16); }
     rings.push({ x, y, t0: now, c: '#7be07b', r0: 3, r1: 13, life: 450 });
-  } else if (e.v === 20) { burst(x, y, 28, 60, FIRE, 450, 2); rings.push({ x, y, t0: now, c: '#ffb02e', r0: 2, r1: 11, life: 300 }); }
+  } else if (e.k === 'poison') burst(x, y, 4, 14, TOX, 450, 2);
+  else if (e.v === 20) { burst(x, y, 28, 60, FIRE, 450, 2); rings.push({ x, y, t0: now, c: '#ffb02e', r0: 2, r1: 11, life: 300 }); }
   else if (e.v === 15) burst(x, y, 16, 75, ELEC, 260, 1);
   else if (e.v === 12) burst(x, y, 12, 55, WIND, 350, 1);
-  else if (e.v === 2) burst(x, y, 4, 14, TOX, 450, 2);
   else burst(x, y, 7, 38, HITC, 220, 1);
 }
 
 // ================= HIỆU ỨNG KỸ NĂNG =================
 function bolt(x1, y1, x2, y2, T) {
   const len = Math.hypot(x2 - x1, y2 - y1) || 1, n = Math.max(2, Math.ceil(len / 9)), ux = (x2 - x1) / len, uy = (y2 - y1) / len, seed = (T / 50) | 0, pts = [[x1, y1]];
-  for (let i = 1; i < n; i++) { const o = ((seed * 7 + i * 13) % 7) - 3; pts.push([x1 + (x2 - x1) * i / n - uy * o, y1 + (y2 - y1) * i / n + ux * o]); }
+  for (let i = 1; i < n; i++) { const o = (((seed * 7 + i * 13) % 7) - 3) * 7 / 3; pts.push([x1 + (x2 - x1) * i / n - uy * o, y1 + (y2 - y1) * i / n + ux * o]); }
   pts.push([x2, y2]);
-  [['#2a7fd0', 3], ['#6ad8ff', 2], ['#ffffff', 1]].forEach(([c, t]) => { for (let i = 0; i < pts.length - 1; i++) pline(pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1], c, t); });
+  [['#2a7fd0', 5], ['#6ad8ff', 3], ['#ffffff', 1]].forEach(([c, t]) => { for (let i = 0; i < pts.length - 1; i++) pline(pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1], c, t); });
 }
 function windBlade(x1, y1, x2, y2, T) {
   const len = Math.hypot(x2 - x1, y2 - y1) || 1, ux = (x2 - x1) / len, uy = (y2 - y1) / len, vx = -uy, vy = ux, ph = (T / 45) | 0;
@@ -489,7 +489,7 @@ function crystal(x, y, h) { px(x, y - h, '#fff'); px(x - 1, y - h + 1, '#6ad8ff'
 // ================= VẼ =================
 // Vẽ thẳng lên canvas đủ độ phân giải: 1 pixel art = ZOOM pixel màn hình (số nguyên, không méo).
 // Vị trí được làm tròn theo pixel màn hình (không theo pixel art) nên di chuyển mượt.
-const VIEW_H = 165;         // số pixel art theo chiều cao màn hình (nhỏ hơn = phóng to hơn); toàn đấu trường cao 175
+const VIEW_H = 125;         // số pixel art theo chiều cao màn hình (nhỏ hơn = phóng to hơn); toàn đấu trường cao 175
 const MIN_VIEW_W = 220;     // luôn thấy tối thiểu chừng này pixel art theo chiều ngang
 const SPR_SCALE = 1.25;     // phóng to hình nhân vật (không đổi hitbox)
 const OVER_X = 75, OVER_Y = 40; // camera được ra ngoài tường một chút để nút bấm đỡ che nhân vật
@@ -558,7 +558,7 @@ function frame(T) {
   const lines = mine('f');
   lines.forEach(f => {
     const x1 = f.x1 / 4, y1 = f.y1 / 4, x2 = f.x2 / 4, y2 = f.y2 / 4;
-    if (f.w === 24) bolt(x1, y1, x2, y2, T);
+    if (f.w === 75) bolt(x1, y1, x2, y2, T);
     else if (f.w === 90) windBlade(x1, y1, x2, y2, T);
     else { const l = Math.hypot(x2 - x1, y2 - y1) || 1; slash(x1 + (x2 - x1) / l * 4, y1 + (y2 - y1) / l * 4, (x2 - x1) / l, (y2 - y1) / l); }
   });
@@ -567,9 +567,10 @@ function frame(T) {
   V.a.b.forEach(b => {
     const n = V.b.b.find(o => o[2] === b[2]) || b;
     const x = snapPx((b[0] + (n[0] - b[0]) * V.k) / 4), y = snapPx((b[1] + (n[1] - b[1]) * V.k) / 4);
-    burst(x, y, 2, 10, FIRE, 320, 2);
+    burst(x, y, 5, 50, FIRE, 320, 4);
     cx.save(); cx.translate(x, y);
-    px(-3, -3, '#e0452b', 7, 7); px(-2, -4, '#e0452b', 5, 9); px(-2, -2, '#ffb02e', 5, 5); px(-1, -1, (T / 80 | 0) % 2 ? '#fff09a' : '#fff', 3, 3);
+    // đường kính 35 pixel art (140 đơn vị) = đúng bán kính trúng đòn 70
+    [['#e0452b', 17], ['#ffb02e', 12], [(T / 80 | 0) % 2 ? '#fff09a' : '#fff', 6]].forEach(([c, r]) => { L.fillStyle = c; discP(0, 0, r); L.fill(); });
     cx.restore();
   });
 

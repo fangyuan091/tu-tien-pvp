@@ -15,7 +15,7 @@ const SK = {
   thunder:  { name: 'Lôi Trạch', desc: 'Tia sét bắn thẳng theo hướng ngắm. Sát thương 15.' },
   fireball: { name: 'Hỏa Cầu',   desc: 'Bắn quả cầu lửa theo hướng ngắm. Sát thương 20.' },
   ice:      { name: 'Băng Tỏa',  desc: 'Vùng băng quanh bạn, đóng băng đối thủ trong vùng 3 giây.' },
-  vitality: { name: 'Sinh Mộc',  desc: 'Hồi 25 HP (tối đa 100).' },
+  vitality: { name: 'Sinh Mộc',  desc: 'Hồi 30 HP (tối đa 100).' },
   wind:     { name: 'Phong Trảm', desc: 'Lưỡi gió rộng hơn Lôi Trạch, theo hướng ngắm. Sát thương 12.' },
   poison:   { name: 'Độc Địa',   desc: 'Vùng độc kéo dài 5 giây, gây sát thương dần cho đối thủ trong vùng.' }
 };
@@ -66,9 +66,9 @@ function leave(ws) {
 }
 
 // ---- Chiến đấu ----
-function dmg(room, p, v) {
+function dmg(room, p, v, k) {   // k: loại đòn, để client chọn đúng hiệu ứng
   p.hp = Math.max(0, p.hp - v);
-  room.ev.push({ x: p.x, y: p.y - R, v, c: 'd' });
+  room.ev.push({ x: p.x, y: p.y - R, v, c: 'd', k });
   if (p.hp === 0) { p.dead = Date.now() + RESPAWN; p.frozen = 0; p.mx = p.my = 0; }
 }
 function dSeg(px, py, x1, y1, x2, y2) {
@@ -87,8 +87,8 @@ function line(room, p, len, w, d, c) {
 }
 function cast(room, p, id) {
   const now = Date.now();
-  if (id === 'thunder') line(room, p, 450, 24, 15, '#ffe14d');
-  else if (id === 'wind') line(room, p, 350, 200, 25, '#a8e6ff');
+  if (id === 'thunder') line(room, p, 450, 75, 15, '#ffe14d');
+  else if (id === 'wind') line(room, p, 350, 90, 12, '#a8e6ff');
   else if (id === 'fireball') {
     room.proj.push({ id: room.nextId++, o: p, x: p.x + p.dx * (R + 10), y: p.y + p.dy * (R + 10),
                      vx: p.dx * 450, vy: p.dy * 450, end: now + 1500 });
@@ -98,7 +98,7 @@ function cast(room, p, id) {
       if (q !== p && !q.dead && Math.hypot(q.x - p.x, q.y - p.y) <= 150 + R) q.frozen = now + 3000;
     });
   } else if (id === 'vitality') {
-    const h = Math.min(25, MAXHP - p.hp);
+    const h = Math.min(30, MAXHP - p.hp);
     p.hp += h;
     room.ev.push({ x: p.x, y: p.y - R, v: h, c: 'h' });
   } else if (id === 'poison') {
@@ -123,7 +123,7 @@ function step(room) {
     b.x += b.vx * dt; b.y += b.vy * dt;
     if (now > b.end || b.x < 0 || b.x > W || b.y < 0 || b.y > H) return false;
     for (const q of room.players) {
-      if (q !== b.o && !q.dead && Math.hypot(q.x - b.x, q.y - b.y) <= R + 14) { dmg(room, q, 20); return false; }
+      if (q !== b.o && !q.dead && Math.hypot(q.x - b.x, q.y - b.y) <= R + 70) { dmg(room, q, 20); return false; }
     }
     return true;
   });
@@ -132,7 +132,7 @@ function step(room) {
     if (z.k === 'poison' && now >= z.next) {
       z.next += 500;
       room.players.forEach(q => {
-        if ((POISON_HITS_OWNER || q !== z.o) && !q.dead && Math.hypot(q.x - z.x, q.y - z.y) <= z.r + R) dmg(room, q, 2);
+        if ((POISON_HITS_OWNER || q !== z.o) && !q.dead && Math.hypot(q.x - z.x, q.y - z.y) <= z.r + R) dmg(room, q, 5, 'poison');
       });
     }
     return true;
