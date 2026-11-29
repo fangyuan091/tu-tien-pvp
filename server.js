@@ -14,20 +14,20 @@ const PVE_SPAWN = { x: 350, y: 350 }, PVE_DUMMY = { x: W / 2, y: H / 2 }, PVE_CH
 // Lướt (dash): đi nhanh DASH_DIST đơn vị trong DASH_STEPS bước mô phỏng (9 bước = 150ms), hồi chiêu đúng 3 giây
 const DASH_DIST = 200, DASH_STEPS = 9, DASH_CD = 3000;
 const NAME_MAX = 12, CHAR_COUNT = 7; // tên tối đa 12 ký tự; số kiểu nhân vật (khớp với client)
-// Lôi Trạch: đánh xuống vùng mặt đất do người chơi chọn. Sát thương 50; bán kính vùng (= nửa bề rộng 75 của tia cũ) và tầm 450 (= độ dài tia cũ) giữ nguyên.
+// Lôi Trạch: đánh xuống vùng mặt đất do người chơi chọn. Sát thương 35; bán kính vùng (= nửa bề rộng 75 của tia cũ) và tầm 450 (= độ dài tia cũ) giữ nguyên.
 // Tia sét rơi sau THUNDER_DELAY ms (đủ để thấy tia giáng xuống và là lúc tính sát thương); hiệu ứng kéo dài tổng cộng THUNDER_MS.
 // Nhanh hơn trước một chút: delay 300 -> 220 ms, tổng 700 -> 600 ms (client đọc cả hai qua gói 'hello').
-const THUNDER_R = 37.5, THUNDER_RANGE = 450, THUNDER_DMG = 50, THUNDER_DELAY = 220, THUNDER_MS = 600;
+const THUNDER_R = 37.5, THUNDER_RANGE = 450, THUNDER_DMG = 35, THUNDER_DELAY = 220, THUNDER_MS = 600;
 const POISON_HITS_OWNER = false; // Độc Địa có gây sát thương cho chính người dùng không
 const DEFAULT_SK = ['thunder', 'fireball', 'ice', 'vitality', 'wind'];
 const SK = {
-  thunder:  { name: 'Lôi Trạch', desc: 'Giữ nút rồi kéo để chọn vùng, thả ra để sét giáng xuống vùng đó (trong tầm 450). Sát thương 50.' },
+  thunder:  { name: 'Lôi Trạch', desc: 'Giữ nút rồi kéo để chọn vùng, thả ra để sét giáng xuống vùng đó (trong tầm 450). Sát thương 35.' },
   fireball: { name: 'Hỏa Cầu',   desc: 'Bắn quả cầu lửa theo hướng ngắm. Sát thương 20.' },
   ice:      { name: 'Băng Tỏa',  desc: 'Vùng băng quanh bạn, đóng băng đối thủ trong vùng 3 giây.' },
   vitality: { name: 'Sinh Mộc',  desc: 'Hồi 30 HP (tối đa 100).' },
   wind:     { name: 'Phong Trảm', desc: 'Lưỡi gió rộng hơn Lôi Trạch, theo hướng ngắm. Sát thương 12.' },
   poison:   { name: 'Độc Địa',   desc: 'Vùng độc kéo dài 5 giây, gây sát thương dần cho đối thủ trong vùng.' },
-  tamkhi:   { name: 'Tam Khí Quy Lai', desc: 'Hồi ngay 50 HP, sau đó mất dần 5 HP mỗi 1,5 giây (tổng mất tối đa 50 HP, không tự gây chết). Tăng 50% sát thương gây ra trong 7 giây.' }
+  tamkhi:   { name: 'Tam Khí Quy Lai', cd: 15000, desc: 'Hồi ngay 50 HP, sau đó mất dần 6 HP mỗi 1,5 giây (tổng mất tối đa 60 HP, không tự gây chết). Tăng 50% sát thương gây ra trong 7 giây. Hồi chiêu 15 giây.' }
 };
 
 // ---- Hệ thống hiệu ứng trạng thái (buff / debuff) dùng chung cho mọi kỹ năng ----
@@ -39,18 +39,18 @@ const SK = {
 // Client nhận danh sách còn lại của mỗi người trong snapshot (p.fx) và tên/loại hiệu ứng trong gói 'hello'.
 const QI_MS = 1000;                                  // thời lượng hiệu ứng hình ảnh Tam Khí Quy Lai (client đọc qua 'hello')
 const QI_HEAL_NOW = 50;                              // hồi ngay khi dùng
-const QI_DRAIN = 5, QI_DRAIN_EVERY = 1500, QI_DRAIN_TOTAL = 50; // sau khi hồi: mất dần 5 HP mỗi 1500ms, tổng tối đa 50 HP (debuff, không gây chết người)
+const QI_DRAIN = 6, QI_DRAIN_EVERY = 1500, QI_DRAIN_TOTAL = 60; // sau khi hồi: mất dần 6 HP mỗi 1500ms, 10 nhịp = tổng tối đa 60 HP (debuff, không gây chết người)
 const QI_BOOST = 1.5, QI_BOOST_MS = 7000;            // +50% sát thương gây ra trong 7 giây
 const FX = {
   qi_drain: {
     name: 'Suy Khí', debuff: true,
-    dur: QI_DRAIN_EVERY * QI_DRAIN_TOTAL / QI_DRAIN, // 10 nhịp x 1500ms = 15 giây: vừa đủ để mất hết 50 HP
+    dur: QI_DRAIN_EVERY * QI_DRAIN_TOTAL / QI_DRAIN, // 10 nhịp x 1500ms = 15 giây: vừa đủ để mất hết 60 HP
     every: QI_DRAIN_EVERY,
     init: () => ({ lost: 0 }),
     tick(room, p, e) {
       const l = Math.min(QI_DRAIN, QI_DRAIN_TOTAL - e.data.lost, p.hp - 1); // không trừ xuống dưới 1 HP: hiệu ứng này không tự giết người dùng
       if (l > 0) { p.hp -= l; e.data.lost += l; room.ev.push({ x: p.x, y: p.y - R, v: l, c: 'd', k: 'drain' }); } // không chịu hệ số sát thương, chỉ hiện số
-      return e.data.lost < QI_DRAIN_TOTAL;           // đủ 50 HP thì tự kết thúc
+      return e.data.lost < QI_DRAIN_TOTAL;           // đủ tổng thì tự kết thúc
     }
   },
   qi_power: { name: 'Khí Lực', debuff: false, dur: QI_BOOST_MS, mods: { dmgOut: QI_BOOST } }
@@ -347,7 +347,7 @@ function game(ws, m) {
   } else if (m.t === 'skill') {
     const id = p.sk[m.i | 0];
     if (!id || now < (p.cdAt[id] || 0)) return;
-    p.cdAt[id] = now + CD;
+    p.cdAt[id] = now + (SK[id].cd || CD); // kỹ năng có thể khai báo hồi chiêu riêng (SK[id].cd); không khai báo thì dùng CD chung
     setAim(p, m);
     cast(room, p, id, m);
   }

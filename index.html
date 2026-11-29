@@ -691,7 +691,7 @@ function burst(x, y, n, sp, cols, life, s) {
   if (parts.length > 450) parts.splice(0, parts.length - 450);
 }
 function rise(x, y, cols, life, s, sp) { parts.push({ x, y, vx: (Math.random() - .5) * 8, vy: -sp * (.5 + Math.random()), t0: performance.now(), life, cols, s }); }
-// Hiệu ứng va chạm chọn theo mức sát thương (20 lửa, 50 sét, 12 gió, 5 đánh thường; độc nhận theo loại đòn). Đổi sát thương ở server thì sửa bảng này.
+// Hiệu ứng va chạm chọn theo mức sát thương (20 lửa, 35 sét, 12 gió, 5 đánh thường; độc nhận theo loại đòn). Đổi sát thương ở server thì sửa bảng này.
 function impact(e, now) {
   const x = e.x / 4, y = (e.y + G.R) / 4, bv = e.b == null ? e.v : e.b; // bv = sát thương gốc (khi có buff tăng sát thương, e.v lớn hơn nhưng loại đòn vẫn theo bv)
   if (e.c === 'h') {
@@ -700,7 +700,7 @@ function impact(e, now) {
   } else if (e.k === 'drain') burst(x, y, 4, 14, ['#fff', '#e0452b', '#5a2a22'], 450, 1); // mất máu dần: vài hạt đỏ, không có hiệu ứng trúng đòn
   else if (e.k === 'poison') burst(x, y, 4, 14, TOX, 450, 2);
   else if (bv === 20) { burst(x, y, 28, 60, FIRE, 450, 2); rings.push({ x, y, t0: now, c: '#ffb02e', r0: 2, r1: 11, life: 300 }); }
-  else if (bv === 50) { // sét trúng người: nổ mạnh
+  else if (bv === 35) { // sét trúng người: nổ mạnh
     burst(x, y, 34, 120, BOOM, 380, 2); burst(x, y, 22, 150, SPARK, 320, 1);
     rings.push({ x, y, t0: now, c: '#fff', r0: 2, r1: 15, life: 260 }, { x, y, t0: now, c: '#8a8aff', r0: 3, r1: 22, life: 380 });
     addShake(now, 3, 280);
@@ -1150,7 +1150,7 @@ function frame(T) {
 
   // HUD (nút kỹ năng + rương)
   skBtn.forEach((s, k) => {
-    const id = mp.sk[k], cd = mp.cd[k], rows = cd > 0 ? Math.max(1, Math.ceil(cd / G.CD * 14)) : 0, key = id + '|' + rows;
+    const id = mp.sk[k], cd = mp.cd[k], full = (id && G.SK[id] && G.SK[id].cd) || G.CD, rows = cd > 0 ? Math.max(1, Math.ceil(cd / full * 14)) : 0, key = id + '|' + rows; // full = hồi chiêu của riêng kỹ năng (nếu có)
     if (s.key !== key) { s.key = key; drawSkill(s.g, id, rows); L = lc; }
     const t = cd > 0 ? String(Math.ceil(cd / 1000)) : ''; if (s.ct.textContent !== t) s.ct.textContent = t;
     s.b.style.opacity = (mp.fz > 0 || mp.rs > 0 || !id) ? .5 : '';
