@@ -51,7 +51,22 @@ h2{margin:0;font-size:22px;color:#ffd23f}
 #exitBtn{position:fixed;left:calc(10px + env(safe-area-inset-left));top:38px;display:none;z-index:3!important;padding:7px 12px;font-size:12px;opacity:.9}
 #fsBtn{position:fixed;right:calc(8px + env(safe-area-inset-right));top:6px;display:none;padding:6px 10px;font-size:12px;opacity:.85}
 #chestBtn{z-index:3!important;font-size:17px;padding:12px 20px;position:fixed;left:50%;top:10px;transform:translateX(-50%);display:none;background:#b8862b;box-shadow:0 0 0 3px #1a110a,inset 0 3px 0 #ffd87a,inset 0 -4px 0 #7a5614}
-#grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;width:min(640px,96vw);overflow-y:auto;max-height:62vh;touch-action:pan-y;padding:4px}
+#chest{gap:8px}
+#chest h2{font-size:18px}
+#grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;width:min(640px,96vw);overflow-y:auto;max-height:62vh;max-height:calc(100vh - 175px);touch-action:pan-y;padding:4px}
+#grid.c1{grid-template-columns:minmax(0,200px);justify-content:center}
+#grid.c4{grid-template-columns:repeat(4,1fr)}
+#slotBar{display:flex;align-items:center;gap:10px;font-size:12px}
+#slots{display:flex;gap:6px}
+.slot{width:36px;height:36px;display:flex;align-items:center;justify-content:center;background:#1a110a;box-shadow:0 0 0 2px #4a382a}
+.slot.on{box-shadow:0 0 0 2px #ffd23f}
+.slot canvas{width:28px;height:28px}
+.node{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;background:#2c2018;padding:7px 6px;min-width:0;box-shadow:0 0 0 3px #1a110a,inset 0 4px 0 var(--c,#4a382a)}
+.node:active{transform:translateY(2px)}
+.node.dim{opacity:.55}
+.node.big{padding:16px 10px;font-size:16px}
+.node small{opacity:.8;font-weight:400}
+.emp{grid-column:1/-1;padding:18px;opacity:.7;font-weight:400}
 .card{display:flex;gap:10px;align-items:center;background:#2c2018;padding:8px;text-align:left;box-shadow:0 0 0 3px #1a110a,inset 0 3px 0 #4a382a}
 .card.eq{background:#4a4220;box-shadow:0 0 0 3px #ffd23f,inset 0 3px 0 #7a6a30}
 .card canvas{width:35px;height:35px;flex:none}
@@ -105,11 +120,11 @@ button.sm{padding:10px 12px}
 </div>
 
 <div id="chest" class="ov">
-  <h2 class="sh">Rương kỹ năng</h2>
-  <div id="cnt"></div>
+  <h2 class="sh" id="chTitle">Rương kỹ năng</h2>
+  <div id="slotBar"><div id="cnt"></div><div id="slots"></div></div>
   <div id="grid"></div>
   <div id="cmsg" style="min-height:18px;color:#ffd23f"></div>
-  <button id="bDone">Xong</button>
+  <div class="row"><button id="bBack">← Quay lại</button><button id="bDone">Xong</button></div>
 </div>
 
 <div id="rot" class="ov">Hãy xoay ngang điện thoại</div>
@@ -516,28 +531,96 @@ document.addEventListener('webkitfullscreenchange', fsUpdate);
 fsUpdate();
 
 // ================= RƯƠNG KỸ NĂNG (logic không đổi) =================
-$('chestBtn').onclick = () => { releaseAll(); sel = S.p[me].sk.slice(); renderChest(); $('chest').classList.add('on'); };
+$('chestBtn').onclick = () => { releaseAll(); sel = S.p[me].sk.slice(); cpath = []; $('cmsg').textContent = ''; renderChest(); $('chest').classList.add('on'); };
 $('bDone').onclick = () => { send({ t: 'equip', sk: sel }); $('chest').classList.remove('on'); };
+$('bBack').onclick = () => { cpath.pop(); $('cmsg').textContent = ''; renderChest(); };
+
+// Cây kỹ năng: icon tổng -> 2 nhánh lớn -> các hệ -> kỹ năng của hệ. Chỉ là cách sắp xếp hiển thị: id kỹ năng và việc trang bị vẫn như cũ (server không đổi).
+// Hệ chưa có kỹ năng để sk: [] — khi có kỹ năng mới (đã thêm vào SK ở server) chỉ cần điền id vào đây.
+const TREE = [
+  { id: 'nt', name: 'Nguyên tố', ic: 'orb', col: '#e0a02e', kids: [
+    { id: 'hoa',   name: 'Hỏa',   col: '#e0452b', sk: ['fireball'] },
+    { id: 'bang',  name: 'Băng',  col: '#6ad8ff', sk: ['ice'] },
+    { id: 'thuy',  name: 'Thủy',  col: '#3a7bd5', sk: [] },
+    { id: 'moc',   name: 'Mộc',   col: '#4caf50', sk: ['poison', 'vitality'] },
+    { id: 'tho',   name: 'Thổ',   col: '#a0763c', sk: [] },
+    { id: 'kim',   name: 'Kim',   col: '#d8d8e0', sk: [] },
+    { id: 'loi',   name: 'Lôi',   col: '#8a8aff', sk: ['thunder'] },
+    { id: 'phong', name: 'Phong', col: '#a8e6ff', sk: ['wind'] }
+  ] },
+  { id: 'pnt', name: 'Phi nguyên tố', ic: 'yin', col: '#b0a0c8', kids: [
+    { id: 'amduong', name: 'Âm Dương',  col: '#cfcfcf', sk: [] },
+    { id: 'quang',   name: 'Quang',     col: '#ffe14d', sk: [] },
+    { id: 'am',      name: 'Ám',        col: '#7a4a9a', sk: [] },
+    { id: 'kiem',    name: 'Kiếm Đạo',  col: '#c0c8d8', sk: [] },
+    { id: 'huyet',   name: 'Huyết',     col: '#b0202a', sk: [] },
+    { id: 'bienhoa', name: 'Biến Hóa',  col: '#d070d0', sk: [] }
+  ] }
+];
+const TREE_ICONS = {
+  tree: [['...GGG...', '..GGyGG..', '.GGGGGGG.', 'GGyGGGyGG', '.GGGGGGG.', '...GGG...', '....T....', '....T....', '...TTT...'], { G: '#3f9b3a', y: '#ffd23f', T: '#8a5a2b' }],
+  orb:  [['..wwwww..', '.wrrrbbw.', 'wrrrrbbbw', 'wrrrrbbbw', 'wrrrrbbbw', 'wgggyyyyw', 'wgggyyyyw', '.wgggyyw.', '..wwwww..'], { w: '#f2f2f2', r: '#e0452b', b: '#4a8ae0', g: '#4caf50', y: '#ffd23f' }],
+  yin:  [['..ooooo..', '.owwwkko.', 'owwwwkkko', 'owwwwkkko', 'owwwwkkko', 'owwwwkkko', 'owwwwkkko', '.owwwkko.', '..ooooo..'], { o: '#9a8a7a', w: '#f2f2f2', k: '#2a2a3a' }],
+  none: [['...d...', '..d.d..', '.d...d.', 'd.....d', '.d...d.', '..d.d..', '...d...'], { d: '#6a5a4a' }]
+};
+function treeIcon(name, scale) { // tạo canvas mới mỗi lần (một canvas chỉ gắn được vào một chỗ)
+  const [rows, pal] = TREE_ICONS[name], n = rows[0].length, c = document.createElement('canvas');
+  c.width = c.height = n; L = c.getContext('2d'); drawMap(rows, pal, 0, 0); L = lc;
+  c.style.width = c.style.height = n * scale + 'px'; return c;
+}
+let cpath = []; // [] = icon tổng; ['T'] = 2 nhánh lớn; ['T', nhánh] = các hệ; ['T', nhánh, hệ] = kỹ năng của hệ
+function treeNode(icon, label, sub, col, cls, onclick) {
+  const d = document.createElement('div'); d.className = 'node ' + cls; d.style.setProperty('--c', col);
+  d.appendChild(icon);
+  const t = document.createElement('div'); t.innerHTML = `<b>${label}</b>` + (sub ? `<br><small>${sub}</small>` : ''); d.appendChild(t);
+  d.onclick = onclick; return d;
+}
 function renderChest() {
   const g = $('grid'); g.innerHTML = '';
-  Object.keys(G.SK).forEach(id => {
-    const k = sel.indexOf(id), d = document.createElement('div');
-    d.className = 'card' + (k >= 0 ? ' eq' : '');
-    d.appendChild(iconCanvas(id));
-    const t = document.createElement('div');
-    t.innerHTML = `<b>${G.SK[id].name}</b>${k >= 0 ? ' (Ô ' + (k + 1) + ')' : ''}<br><small>${G.SK[id].desc}</small>`;
-    d.appendChild(t);
-    d.onclick = () => {
-      if (k >= 0) sel[k] = null;
-      else {
-        const f = sel.indexOf(null);
-        if (f < 0) { $('cmsg').textContent = 'Đã đủ 5 kỹ năng. Bỏ chọn một kỹ năng để đổi.'; return; }
-        sel[f] = id;
-      }
-      $('cmsg').textContent = ''; renderChest();
-    };
-    g.appendChild(d);
-  });
+  const br = TREE.find(x => x.id === cpath[1]), he = br && br.kids.find(x => x.id === cpath[2]);
+  const go = id => () => { cpath.push(id); $('cmsg').textContent = ''; renderChest(); };
+  $('chTitle').textContent = ['Rương kỹ năng'].concat(cpath.length ? ['Cây kỹ năng'] : [], br ? br.name : [], he ? he.name : []).join(' › ');
+  $('bBack').style.visibility = cpath.length ? 'visible' : 'hidden';
+  g.className = cpath.length === 0 ? 'c1' : cpath.length === 2 ? 'c4' : '';
+  if (cpath.length === 0) {
+    g.appendChild(treeNode(treeIcon('tree', 11), 'Cây kỹ năng', 'Chạm để mở', '#ffd23f', 'big', go('T')));
+  } else if (cpath.length === 1) {
+    TREE.forEach(b => g.appendChild(treeNode(treeIcon(b.ic, 7), b.name, b.kids.length + ' hệ', b.col, 'big', go(b.id))));
+  } else if (cpath.length === 2) {
+    br.kids.forEach(k => {
+      const ids = k.sk.filter(id => G.SK[id]);
+      g.appendChild(treeNode(ids.length ? iconCanvas(ids[0]) : treeIcon('none', 7), k.name, ids.length ? ids.length + ' kỹ năng' : 'Trống', k.col, ids.length ? '' : 'dim', go(k.id)));
+    });
+    g.querySelectorAll('.node canvas').forEach(c => { c.style.width = c.style.height = '36px'; });
+  } else {
+    const ids = he.sk.filter(id => G.SK[id]);
+    if (!ids.length) { const e = document.createElement('div'); e.className = 'emp'; e.textContent = 'Hệ này chưa có kỹ năng.'; g.appendChild(e); }
+    ids.forEach(id => {
+      const k = sel.indexOf(id), d = document.createElement('div');
+      d.className = 'card' + (k >= 0 ? ' eq' : '');
+      d.appendChild(iconCanvas(id));
+      const t = document.createElement('div');
+      t.innerHTML = `<b>${G.SK[id].name}</b>${k >= 0 ? ' (Ô ' + (k + 1) + ')' : ''}<br><small>${G.SK[id].desc}</small>`;
+      d.appendChild(t);
+      d.onclick = () => {
+        if (k >= 0) sel[k] = null;
+        else {
+          const f = sel.indexOf(null);
+          if (f < 0) { $('cmsg').textContent = 'Đã đủ 5 kỹ năng. Bỏ chọn một kỹ năng để đổi.'; return; }
+          sel[f] = id;
+        }
+        $('cmsg').textContent = ''; renderChest();
+      };
+      g.appendChild(d);
+    });
+  }
+  // 5 ô đang trang bị luôn hiện ở trên (chạm vào ô để bỏ chọn) để biết mình đã chọn gì dù đang ở nhánh nào
+  const sl = $('slots'); sl.innerHTML = '';
+  for (let k = 0; k < 5; k++) {
+    const d = document.createElement('div'); d.className = 'slot' + (sel[k] ? ' on' : '');
+    if (sel[k]) { d.appendChild(iconCanvas(sel[k])); d.onclick = () => { sel[k] = null; $('cmsg').textContent = ''; renderChest(); }; }
+    sl.appendChild(d);
+  }
   $('cnt').textContent = 'Đã chọn ' + sel.filter(Boolean).length + '/5';
 }
 
