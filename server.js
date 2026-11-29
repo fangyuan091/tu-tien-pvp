@@ -22,10 +22,10 @@ const THUNDER_R = 37.5, THUNDER_RANGE = 450, THUNDER_DMG = 35, THUNDER_DELAY = 2
 // (điểm cuối luôn nằm đúng trên trục hướng đi, cách điểm xuất phát TP_DIST). Mỗi điểm bị kẹp trong đấu trường. Bước đầu xảy ra ở bước mô phỏng kế tiếp, các bước sau cách nhau TP_HOP_STEPS (5 bước ≈ 83ms).
 const TP_DIST = 270, TP_W = 70, TP_HOP_STEPS = 5, TP_CD = 5000, TP_FX_MS = 450;
 // Kiếm Ảnh: mỗi lần dùng sinh 1 thanh kiếm ma xoay quanh người tung và bám theo họ. Tối đa KA_MAX thanh cùng lúc (đầy thì thanh cũ nhất bị thay tại chỗ), mỗi thanh tồn tại đúng KA_LIFE ms.
-// Mỗi thanh gây KA_DMG sát thương khi chạm đối thủ (chạm liên tục thì lặp lại sau KA_HIT_GAP ms; rời ra rồi chạm lại thì tính ngay). Hồi chiêu 3 giây (SK.kiemanh.cd).
+// Mỗi thanh gây KA_DMG sát thương khi chạm đối thủ (chạm liên tục thì lặp lại sau KA_HIT_GAP ms; rời ra rồi chạm lại thì tính ngay). Hồi chiêu 1,5 giây (SK.kiemanh.cd).
 // Hình học: kiếm nằm dọc theo bán kính, tâm kiếm cách người tung r = KA_R0 + KA_RN*(n-1) (n = số kiếm đang có), dài KA_LEN, nửa bề rộng KA_HALFW. Góc = pha chung (quay đều KA_SPIN rad/s) + độ lệch riêng của từng kiếm;
 // độ lệch và bán kính được làm mượt (KA_EASE) để khi số kiếm đổi thì đội hình tự dàn lại đều nhau, không nhảy.
-const KA_MAX = 7, KA_LIFE = 6000, KA_DMG = 7, KA_HIT_GAP = 600, KA_SPIN = 3.4, KA_R0 = 84, KA_RN = 4, KA_LEN = 104, KA_HALFW = 10, KA_EASE = 9;
+const KA_MAX = 7, KA_LIFE = 12000, KA_DMG = 7, KA_HIT_GAP = 600, KA_SPIN = 3.4, KA_R0 = 84, KA_RN = 4, KA_LEN = 104, KA_HALFW = 10, KA_EASE = 9;
 const POISON_HITS_OWNER = false; // Độc Địa có gây sát thương cho chính người dùng không
 const DEFAULT_SK = ['thunder', 'fireball', 'ice', 'vitality', 'wind'];
 const SK = {
@@ -36,7 +36,7 @@ const SK = {
   wind:     { name: 'Phong Trảm', desc: 'Lưỡi gió rộng hơn Lôi Trạch, theo hướng ngắm. Sát thương 12.' },
   poison:   { name: 'Độc Địa',   desc: 'Vùng độc kéo dài 5 giây, gây sát thương dần cho đối thủ trong vùng.' },
   langba:   { name: 'Lăng Ba Vi Bộ', mv: true, cd: TP_CD, desc: 'Thân Pháp: biến mất rồi xuất hiện liên tiếp 3 lần theo đường chữ Z về hướng đang đi (đứng yên thì theo hướng ngắm), tiến tổng cộng 270. Thay thế kỹ năng Lướt (đúng vị trí nút Lướt), không chiếm ô trong 5 ô kỹ năng. Hồi chiêu 5 giây.' },
-  kiemanh:  { name: 'Kiếm Ảnh', cd: 3000, desc: 'Triệu hồi 1 thanh kiếm ma xoay quanh và bám theo bạn trong 6 giây, mỗi lần chạm đối thủ gây 7 sát thương. Tối đa 7 kiếm cùng lúc, đầy thì thanh cũ nhất biến mất. Hồi chiêu 3 giây.' },
+  kiemanh:  { name: 'Kiếm Ảnh', cd: 1500, desc: 'Triệu hồi 1 thanh kiếm ma xoay quanh và bám theo bạn trong 12 giây, mỗi lần chạm đối thủ gây 7 sát thương. Tối đa 7 kiếm cùng lúc, đầy thì thanh cũ nhất biến mất. Hồi chiêu 1,5 giây.' },
   tamkhi:   { name: 'Tam Khí Quy Lai', cd: 15000, desc: 'Hồi ngay 50 HP, sau đó mất dần 6 HP mỗi 1,5 giây (tổng mất tối đa 60 HP, không tự gây chết). Tăng 50% sát thương gây ra trong 7 giây. Hồi chiêu 15 giây.' }
 };
 
