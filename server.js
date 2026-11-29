@@ -11,6 +11,9 @@ const CHEST = { x: 600, y: 350 }, CHEST_RANGE = 110;
 const SPAWN = [{ x: 150, y: 350 }, { x: 1050, y: 350 }];
 // Phòng tập (PvE): hình nộm đứng giữa đấu trường nên rương được dời lên phía trên
 const PVE_SPAWN = { x: 350, y: 350 }, PVE_DUMMY = { x: W / 2, y: H / 2 }, PVE_CHEST = { x: 600, y: 130 };
+// Lướt (dash): đi nhanh DASH_DIST đơn vị trong DASH_STEPS bước mô phỏng (9 bước = 150ms), hồi chiêu đúng 3 giây
+const DASH_DIST = 200, DASH_STEPS = 9, DASH_CD = 3000;
+const NAME_MAX = 12, CHAR_COUNT = 7; // tên tối đa 12 ký tự; số kiểu nhân vật (khớp với client)
 const POISON_HITS_OWNER = false; // Độc Địa có gây sát thương cho chính người dùng không
 const DEFAULT_SK = ['thunder', 'fireball', 'ice', 'vitality', 'wind'];
 const SK = {
@@ -34,6 +37,10 @@ server.listen(PORT, () => console.log('Chạy tại http://localhost:' + PORT));
 
 // ---- Phòng ----
 const rooms = new Map();
+// Hồ sơ người chơi do client gửi: tên chỉ gồm A-Z, a-z, 0-9; kiểu nhân vật là số nguyên hợp lệ
+const cleanName = v => String(v == null ? '' : v).replace(/[^A-Za-z0-9]/g, '').slice(0, NAME_MAX);
+const profile = m => ({ name: cleanName(m.name) || 'Player', ch: Number.isInteger(m.ch) && m.ch >= 0 && m.ch < CHAR_COUNT ? m.ch : 0 });
+const roster = room => room.players.map(q => ({ n: q.name, c: q.ch }));
 const send = (ws, o) => { if (ws.readyState === 1) ws.send(JSON.stringify(o)); };
 
 function mkRoom(pub) {
@@ -45,33 +52,35 @@ function mkRoom(pub) {
 }
 function spawn(p) {
   const s = p.home || SPAWN[p.i];
-  p.x = s.x; p.y = s.y; p.hp = MAXHP; p.frozen = 0; p.dead = 0; p.mx = p.my = 0; p.next = null;
+  p.x = s.x; p.y = s.y; p.hp = MAXHP; p.frozen = 0; p.dead = 0; p.dash = null; p.mx = p.my = 0; p.next = null;
 }
-function join(ws, room) {
+function join(ws, room, prof) {
   const i = room.players.length;
   const p = { ws, i, x: 0, y: 0, hp: MAXHP, dx: i ? -1 : 1, dy: 0, mx: 0, my: 0,
               frozen: 0, dead: 0, sk: [...DEFAULT_SK], cdAt: {}, atkAt: 0,
-              next: null, ack: 0, age: 0, inAt: Date.now() };  // dx, dy = hướng ngắm
+              next: null, ack: 0, age: 0, inAt: Date.now(),  // dx, dy = hướng ngắm
+              name: prof.name, ch: prof.ch, dash: null, dashAt: 0, dashId: 0 };
   spawn(p);
   room.players.push(p);
   ws.room = room; ws.p = p;
   if (room.players.length === 2) {
-    room.players.forEach(q => send(q.ws, { t: 'init', me: q.i, code: room.code }));
+    room.players.forEach(q => send(q.ws, { t: 'init', me: q.i, code: room.code, pl: roster(room) }));
   } else send(ws, { t: 'wait', code: room.code });
 }
 // Phòng tập: 1 người chơi + 1 hình nộm. Hình nộm nằm ở ô người chơi thứ 2 để dùng lại toàn bộ hệ thống chiến đấu.
-function joinPve(ws) {
+function joinPve(ws, prof) {
   const room = mkRoom(false);
   room.chest = PVE_CHEST;
-  const mk = (i, sock, home) => ({ ws: sock, i, home, x: 0, y: 0, hp: MAXHP, dx: i ? -1 : 1, dy: 0, mx: 0, my: 0,
-    frozen: 0, dead: 0, sk: [...DEFAULT_SK], cdAt: {}, atkAt: 0, next: null, ack: 0, age: 0, inAt: Date.now() });
-  const p = mk(0, ws, PVE_SPAWN);
-  const dummy = mk(1, { readyState: 0 }, PVE_DUMMY); // không có kết nối: không gửi lệnh, không tấn công
+  const mk = (i, sock, home, pr) => ({ ws: sock, i, home, x: 0, y: 0, hp: MAXHP, dx: i ? -1 : 1, dy: 0, mx: 0, my: 0,
+    frozen: 0, dead: 0, sk: [...DEFAULT_SK], cdAt: {}, atkAt: 0, next: null, ack: 0, age: 0, inAt: Date.now(),
+    name: pr.name, ch: pr.ch, dash: null, dashAt: 0, dashId: 0 });
+  const p = mk(0, ws, PVE_SPAWN, prof);
+  const dummy = mk(1, { readyState: 0 }, PVE_DUMMY, { name: '', ch: 0 }); // không có kết nối: không gửi lệnh, không tấn công
   dummy.dummy = true;
   [p, dummy].forEach(spawn);
   room.players.push(p, dummy);
   ws.room = room; ws.p = p;
-  send(ws, { t: 'init', me: 0, code: room.code, pve: true, chest: room.chest });
+  send(ws, { t: 'init', me: 0, code: room.code, pve: true, chest: room.chest, pl: roster(room) });
 }
 function leave(ws) {
   const r = ws.room;
@@ -85,7 +94,7 @@ function leave(ws) {
 function dmg(room, p, v, k) {   // k: loại đòn, để client chọn đúng hiệu ứng
   if (!p.dummy) p.hp = Math.max(0, p.hp - v); // hình nộm bất tử: chỉ hiện số sát thương
   room.ev.push({ x: p.x, y: p.y - R, v, c: 'd', k });
-  if (p.hp === 0) { p.dead = Date.now() + RESPAWN; p.frozen = 0; p.mx = p.my = 0; }
+  if (p.hp === 0) { p.dead = Date.now() + RESPAWN; p.frozen = 0; p.mx = p.my = 0; p.dash = null; }
 }
 function dSeg(px, py, x1, y1, x2, y2) {
   const vx = x2 - x1, vy = y2 - y1, l2 = vx * vx + vy * vy;
@@ -132,7 +141,15 @@ function step(room) {
     p.age += STEP;
     if (now - p.inAt > INPUT_TIMEOUT) p.mx = p.my = 0;
     if (p.dead) { if (now >= p.dead) spawn(p); return; }
-    if (now < p.frozen || !(p.mx || p.my)) return;
+    if (now < p.frozen) { p.dash = null; return; } // bị đóng băng thì ngắt lướt
+    if (p.dash) { // đang lướt: đi đúng DASH_DIST chia đều các bước, vẫn bị chặn bởi biên đấu trường
+      const k = DASH_DIST / DASH_STEPS;
+      p.x = Math.max(R, Math.min(W - R, p.x + p.dash.dx * k));
+      p.y = Math.max(R, Math.min(H - R, p.y + p.dash.dy * k));
+      if (--p.dash.left <= 0) p.dash = null;
+      return;
+    }
+    if (!(p.mx || p.my)) return;
     p.x = Math.max(R, Math.min(W - R, p.x + p.mx * SPEED * dt));
     p.y = Math.max(R, Math.min(H - R, p.y + p.my * SPEED * dt));
   });
@@ -165,6 +182,7 @@ function snapshot(room) {
     p: room.players.map(p => ({
       x: +p.x.toFixed(1), y: +p.y.toFixed(1), hp: p.hp,
       ack: p.ack, age: Math.round(p.age),   // lệnh di chuyển đã áp dụng và đã chạy bao lâu
+      di: p.dashId, dl: p.dash ? p.dash.left : 0, dc: Math.max(0, p.dashAt - now),  // lướt: mã lệnh gần nhất, số bước còn lại, hồi chiêu (ms)
       dx: +p.dx.toFixed(2), dy: +p.dy.toFixed(2),
       fz: Math.max(0, p.frozen - now),
       rs: p.dead ? Math.max(0, p.dead - now) : 0,
@@ -214,6 +232,13 @@ function game(ws, m) {
     p.next = { mx: x, my: y, seq: Number.isSafeInteger(m.seq) ? m.seq : 0 };
     p.inAt = now;
     setAim(p, m);
+  } else if (m.t === 'dash') {
+    // hướng lướt do client gửi (hướng di chuyển, hoặc hướng ngắm nếu đứng yên); server tự chuẩn hóa và kiểm tra
+    const id = Number.isSafeInteger(m.id) ? m.id : 0, x = +m.dx, y = +m.dy, n = Math.hypot(x, y);
+    if (p.dead || now < p.frozen || now < p.dashAt || p.dash || !Number.isFinite(n) || n < 0.01) return send(ws, { t: 'dr', id });
+    p.dashAt = now + DASH_CD; p.dashId = id;
+    p.dash = { dx: x / n, dy: y / n, left: DASH_STEPS };
+    setAim(p, m);
   } else if (p.dead) return;
   else if (m.t === 'equip') {
     if (!Array.isArray(m.sk) || Math.hypot(p.x - room.chest.x, p.y - room.chest.y) > CHEST_RANGE + 30) return;
@@ -239,22 +264,22 @@ function game(ws, m) {
 }
 
 wss.on('connection', ws => {
-  send(ws, { t: 'hello', W, H, R, SPEED, MAXHP, CD, CHEST, CHEST_RANGE, SK });
+  send(ws, { t: 'hello', W, H, R, SPEED, MAXHP, CD, CHEST, CHEST_RANGE, SK, DASH_DIST, DASH_MS: DASH_STEPS * STEP, DASH_CD });
   ws.on('message', raw => {
     let m; try { m = JSON.parse(raw); } catch { return; }
     if (!m || typeof m !== 'object') return;
-    if (m.t === 'create') { leave(ws); join(ws, mkRoom(false)); }
-    else if (m.t === 'pve') { leave(ws); joinPve(ws); }
+    if (m.t === 'create') { leave(ws); join(ws, mkRoom(false), profile(m)); }
+    else if (m.t === 'pve') { leave(ws); joinPve(ws, profile(m)); }
     else if (m.t === 'exit') leave(ws);
     else if (m.t === 'quick') {
       leave(ws);
-      join(ws, [...rooms.values()].find(r => r.pub && r.players.length === 1) || mkRoom(true));
+      join(ws, [...rooms.values()].find(r => r.pub && r.players.length === 1) || mkRoom(true), profile(m));
     } else if (m.t === 'join') {
       leave(ws);
       const r = rooms.get(String(m.code));
       if (!r) return send(ws, { t: 'err', m: 'Không tìm thấy phòng.' });
       if (r.players.length >= 2) return send(ws, { t: 'err', m: 'Phòng đã đầy.' });
-      join(ws, r);
+      join(ws, r, profile(m));
     } else if (ws.p) game(ws, m);
   });
   ws.on('close', () => leave(ws));
