@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Đấu trường PvP</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:#7a7a7a;color:#fff;font:14px system-ui,sans-serif;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
+canvas{position:fixed;inset:0;width:100%;height:100%}
+.ov{position:fixed;inset:0;display:none;align-items:center;justify-content:center;flex-direction:column;gap:10px;background:rgba(0,0,0,.78);z-index:5;text-align:center;padding:8px}
+.ov.on{display:flex}
+button{font:inherit;color:#fff;background:#3a4a5a;border:2px solid #fff6;border-radius:10px;padding:10px 16px}
+button:active{background:#567}
+input{font:inherit;width:110px;padding:10px;border-radius:10px;border:2px solid #fff6;background:#222;color:#fff;text-align:center}
+.row{display:flex;gap:8px;align-items:center}
+h2{margin:0}
+#ui{display:none}
+#ui.on{display:block}
+#ui>*{z-index:2}
+#joy{position:fixed;left:calc(24px + env(safe-area-inset-left));bottom:20px;width:150px;height:150px;border-radius:50%;background:#0003;border:2px solid #fff6}
+#knob{position:absolute;left:50px;top:50px;width:50px;height:50px;border-radius:50%;background:#fff8;pointer-events:none}
+#ctrl{position:fixed;right:calc(8px + env(safe-area-inset-right));bottom:4px;width:300px;height:300px;pointer-events:none}
+#ctrl button{position:absolute;pointer-events:auto;padding:0;border-radius:50%;width:54px;height:54px;overflow:hidden;font-size:11px;line-height:1.1}
+#atk{left:198px;top:198px;width:84px!important;height:84px!important;font-size:15px!important;background:#a33!important}
+.fl{position:absolute;left:0;bottom:0;width:100%;background:#000b}
+.ct{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:18px;font-weight:700}
+.nm{position:relative}
+#info{position:fixed;left:10px;top:6px;font-size:12px;opacity:.8}
+#chestBtn{position:fixed;left:50%;top:8px;transform:translateX(-50%);display:none;background:#b8862b}
+#grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;width:min(640px,96vw);overflow-y:auto;max-height:62vh;touch-action:pan-y}
+.card{background:#2c3946;border:2px solid #fff4;border-radius:10px;padding:8px;text-align:left}
+.card.eq{border-color:#ffd23f;background:#4a4220}
+.card small{opacity:.85}
+#rot{display:none;z-index:9;font-size:20px}
+@media (orientation:portrait){#rot{display:flex}}
+</style>
+</head>
+<body>
+<canvas id="cv"></canvas>
+
+<div id="ui">
+  <div id="info"></div>
+  <button id="chestBtn">Mở rương</button>
+  <div id="joy"><div id="knob"></div></div>
+  <div id="ctrl"><button id="atk">Đánh</button></div>
+</div>
+
+<div id="lobby" class="ov on">
+  <h2>Đấu trường PvP 1v1</h2>
+  <div class="row"><button id="bQuick">Vào nhanh</button><button id="bCreate">Tạo phòng</button></div>
+  <div class="row"><input id="code" inputmode="numeric" maxlength="4" placeholder="Mã phòng"><button id="bJoin">Vào phòng</button></div>
+  <div id="lmsg">Đang kết nối...</div>
+</div>
+
+<div id="chest" class="ov">
+  <h2>Rương kỹ năng</h2>
+  <div id="cnt"></div>
+  <div id="grid"></div>
+  <div id="cmsg" style="min-height:18px;color:#ffd23f"></div>
+  <button id="bDone">Xong</button>
+</div>
+
+<div id="rot" class="ov">Hãy xoay ngang điện thoại</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const cv = $('cv'), cx = cv.getContext('2d');
+let ws, G = null, me = 0, S = null, playing = false, mx = 0, my = 0, sel = [], floats = [], disp = [{}, {}];
+
+// ---------- Mạng ----------
+function connect() {
+  ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host);
+  ws.onmessage = e => on(JSON.parse(e.data));
+  ws.onclose = () => {
+    playing = false; $('ui').classList.remove('on'); $('chest').classList.remove('on');
+    $('lobby').classList.add('on'); $('lmsg').textContent = 'Mất kết nối. Đang thử lại...';
+    setTimeout(connect, 1500);
+  };
+}
+const send = o => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); };
+
+function on(m) {
+  if (m.t === 'hello') { G = m; $('lmsg').textContent = ''; }
+  else if (m.t === 'wait') $('lmsg').textContent = 'Đang chờ đối thủ... Mã phòng: ' + m.code;
+  else if (m.t === 'err') $('lmsg').textContent = m.m;
+  else if (m.t === 'init') {
+    me = m.me; S = null; floats = []; disp = [{}, {}]; playing = true;
+    $('lobby').classList.remove('on'); $('ui').classList.add('on');
+    $('info').textContent = 'Phòng ' + m.code;
+  } else if (m.t === 's') {
+    S = m;
+    const now = performance.now();
+    m.ev.forEach(e => floats.push({ ...e, t0: now }));
+  } else if (m.t === 'left') {
+    playing = false; $('ui').classList.remove('on'); $('chest').classList.remove('on');
+    $('lobby').classList.add('on'); $('lmsg').textContent = 'Đối thủ đã thoát.';
+  }
+}
+$('bQuick').onclick = () => send({ t: 'quick' });
+$('bCreate').onclick = () => send({ t: 'create' });
+$('bJoin').onclick = () => send({ t: 'join', code: $('code').value.trim() });
+setInterval(() => { if (playing) send({ t: 'in', mx, my }); }, 50);
+setInterval(() => send({ t: 'p' }), 20000);
+
+// ---------- Joystick ----------
+const joy = $('joy'), kn = $('knob');
+let jid = null;
+function jm(e) {
+  const r = joy.getBoundingClientRect(), rad = r.width / 2;
+  let x = (e.clientX - r.left - rad) / rad, y = (e.clientY - r.top - rad) / rad;
+  const n = Math.hypot(x, y);
+  if (n > 1) { x /= n; y /= n; }
+  mx = n < 0.15 ? 0 : x; my = n < 0.15 ? 0 : y;
+  kn.style.transform = `translate(${x * rad * 0.7}px,${y * rad * 0.7}px)`;
+}
+joy.onpointerdown = e => { jid = e.pointerId; joy.setPointerCapture(jid); jm(e); };
+joy.onpointermove = e => { if (e.pointerId === jid) jm(e); };
+const jend = e => { if (e.pointerId === jid) { jid = null; mx = my = 0; kn.style.transform = ''; } };
+joy.onpointerup = jend; joy.onpointercancel = jend;
+
+// ---------- Nút đánh + 5 kỹ năng (xếp cung quanh nút đánh) ----------
+$('atk').onpointerdown = e => { e.preventDefault(); send({ t: 'atk' }); };
+const skBtn = [];
+for (let k = 0; k < 5; k++) {
+  const a = (188 - k * 24) * Math.PI / 180;
+  const b = document.createElement('button');
+  b.style.left = (240 + 135 * Math.cos(a) - 27) + 'px';
+  b.style.top = (240 - 135 * Math.sin(a) - 27) + 'px';
+  b.innerHTML = '<span class="nm"></span><i class="fl"></i><b class="ct"></b>';
+  b.onpointerdown = e => { e.preventDefault(); send({ t: 'skill', i: k }); };
+  $('ctrl').appendChild(b);
+  skBtn.push({ b, nm: b.querySelector('.nm'), fl: b.querySelector('.fl'), ct: b.querySelector('.ct') });
+}
+
+// ---------- Rương kỹ năng ----------
+$('chestBtn').onclick = () => { sel = S.p[me].sk.slice(); renderChest(); $('chest').classList.add('on'); };
+$('bDone').onclick = () => { send({ t: 'equip', sk: sel }); $('chest').classList.remove('on'); };
+function renderChest() {
+  const g = $('grid'); g.innerHTML = '';
+  Object.keys(G.SK).forEach(id => {
+    const k = sel.indexOf(id), d = document.createElement('div');
+    d.className = 'card' + (k >= 0 ? ' eq' : '');
+    d.innerHTML = `<b>${G.SK[id].name}</b>${k >= 0 ? ' (Ô ' + (k + 1) + ')' : ''}<br><small>${G.SK[id].desc}</small>`;
+    d.onclick = () => {
+      if (k >= 0) sel[k] = null;
+      else {
+        const f = sel.indexOf(null);
+        if (f < 0) { $('cmsg').textContent = 'Đã đủ 5 kỹ năng. Bỏ chọn một kỹ năng để đổi.'; return; }
+        sel[f] = id;
+      }
+      $('cmsg').textContent = ''; renderChest();
+    };
+    g.appendChild(d);
+  });
+  $('cnt').textContent = 'Đã chọn ' + sel.filter(Boolean).length + '/5';
+}
+
+// ---------- Vẽ ----------
+function rs() { const d = devicePixelRatio || 1; cv.width = innerWidth * d; cv.height = innerHeight * d; }
+addEventListener('resize', rs); rs();
+
+function circle(x, y, r, fill, stroke, lw) {
+  cx.beginPath(); cx.arc(x, y, r, 0, 7);
+  if (fill) { cx.fillStyle = fill; cx.fill(); }
+  if (stroke) { cx.strokeStyle = stroke; cx.lineWidth = lw || 2; cx.stroke(); }
+}
+function text(s, x, y, size, color) {
+  cx.font = `bold ${size}px system-ui,sans-serif`; cx.textAlign = 'center'; cx.fillStyle = color; cx.fillText(s, x, y);
+}
+
+function frame() {
+  requestAnimationFrame(frame);
+  cx.setTransform(1, 0, 0, 1, 0, 0);
+  cx.fillStyle = '#7a7a7a'; cx.fillRect(0, 0, cv.width, cv.height);
+  if (!playing || !S) return;
+  const sc = Math.min(cv.width / G.W, cv.height / G.H);
+  cx.setTransform(sc, 0, 0, sc, (cv.width - G.W * sc) / 2, (cv.height - G.H * sc) / 2);
+  cx.strokeStyle = '#fff7'; cx.lineWidth = 4; cx.strokeRect(0, 0, G.W, G.H);
+
+  // rương
+  cx.fillStyle = '#b8862b'; cx.fillRect(G.CHEST.x - 20, G.CHEST.y - 16, 40, 32);
+  cx.strokeStyle = '#fff'; cx.lineWidth = 2; cx.strokeRect(G.CHEST.x - 20, G.CHEST.y - 16, 40, 32);
+  text('Rương', G.CHEST.x, G.CHEST.y + 34, 13, '#fff');
+
+  // vùng ice / poison
+  S.z.forEach(z => {
+    if (z.k === 'ice') circle(z.x, z.y, z.r, 'rgba(120,220,255,.35)', '#8ef', 3);
+    else circle(z.x, z.y, z.r, 'rgba(70,200,50,.3)', '#5c4', 3);
+  });
+  // tia / lưỡi gió / đánh thường
+  cx.lineCap = 'round';
+  S.f.forEach(f => {
+    cx.globalAlpha = .65; cx.strokeStyle = f.c; cx.lineWidth = f.w;
+    cx.beginPath(); cx.moveTo(f.x1, f.y1); cx.lineTo(f.x2, f.y2); cx.stroke();
+  });
+  cx.globalAlpha = 1;
+  // hỏa cầu
+  S.b.forEach(b => circle(b[0], b[1], 14, '#ff8a1f', '#ffd27a', 3));
+
+  // người chơi
+  S.p.forEach((p, i) => {
+    const d = disp[i];
+    if (d.x === undefined) { d.x = p.x; d.y = p.y; }
+    d.x += (p.x - d.x) * .5; d.y += (p.y - d.y) * .5;
+    const dead = p.rs > 0;
+    cx.globalAlpha = dead ? .3 : 1;
+    circle(d.x, d.y, G.R, i === me ? '#3a8dff' : '#ff5050', '#fff', 2);
+    cx.strokeStyle = '#fff'; cx.lineWidth = 4; cx.beginPath();
+    cx.moveTo(d.x, d.y); cx.lineTo(d.x + p.dx * 28, d.y + p.dy * 28); cx.stroke();
+    if (p.fz > 0) circle(d.x, d.y, G.R + 3, 'rgba(160,235,255,.6)', '#bff', 4);
+    cx.globalAlpha = 1;
+    cx.fillStyle = '#000a'; cx.fillRect(d.x - 28, d.y - 40, 56, 8);
+    cx.fillStyle = '#4c4'; cx.fillRect(d.x - 28, d.y - 40, 56 * p.hp / G.MAXHP, 8);
+    text((i === me ? 'Bạn ' : 'Địch ') + p.hp, d.x, d.y - 45, 13, '#fff');
+    let st = [];
+    if (dead) st.push('Hồi sinh ' + (p.rs / 1000).toFixed(1) + 's');
+    if (p.fz > 0) st.push('Đóng băng ' + (p.fz / 1000).toFixed(1) + 's');
+    if (p.ps) st.push('Trúng độc');
+    st.forEach((s, k) => text(s, d.x, d.y + 36 + k * 15, 13, p.ps && s === 'Trúng độc' ? '#9f6' : '#bff'));
+  });
+
+  // số sát thương / hồi máu
+  const now = performance.now();
+  floats = floats.filter(f => now - f.t0 < 900);
+  floats.forEach(f => {
+    const a = (now - f.t0) / 900;
+    cx.globalAlpha = 1 - a;
+    text((f.c === 'h' ? '+' : '-') + f.v, f.x, f.y - a * 40, 20, f.c === 'h' ? '#5f5' : '#ff6');
+  });
+  cx.globalAlpha = 1;
+
+  // HUD
+  const mp = S.p[me], md = disp[me];
+  skBtn.forEach((s, k) => {
+    const id = mp.sk[k], cd = mp.cd[k];
+    const nm = id ? G.SK[id].name : '—';
+    if (s.nm.textContent !== nm) s.nm.textContent = nm;
+    s.fl.style.height = (cd / G.CD * 100) + '%';
+    s.ct.textContent = cd > 0 ? Math.ceil(cd / 1000) : '';
+    s.b.style.opacity = (mp.fz > 0 || mp.rs > 0 || !id) ? .5 : 1;
+  });
+  const near = md.x !== undefined && mp.rs === 0 && Math.hypot(md.x - G.CHEST.x, md.y - G.CHEST.y) < G.CHEST_RANGE;
+  $('chestBtn').style.display = near ? 'block' : 'none';
+}
+frame();
+connect();
+</script>
+</body>
+</html>

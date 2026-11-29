@@ -1,0 +1,206 @@
+// Server nhỏ: phục vụ index.html + WebSocket. Server giữ toàn bộ trạng thái trận (authoritative).
+const http = require('http'), fs = require('fs'), path = require('path');
+const { WebSocketServer } = require('ws');
+
+// ---- Thông số dễ chỉnh ----
+const W = 1200, H = 700, R = 18, SPEED = 220, MAXHP = 100, CD = 5000, RESPAWN = 3000;
+const CHEST = { x: 600, y: 350 }, CHEST_RANGE = 110;
+const SPAWN = [{ x: 150, y: 350 }, { x: 1050, y: 350 }];
+const POISON_HITS_OWNER = false; // Độc Địa có gây sát thương cho chính người dùng không
+const DEFAULT_SK = ['thunder', 'fireball', 'ice', 'vitality', 'wind'];
+const SK = {
+  thunder:  { name: 'Lôi Trạch', desc: 'Tia sét bắn thẳng theo hướng di chuyển. Sát thương 15.' },
+  fireball: { name: 'Hỏa Cầu',   desc: 'Bắn quả cầu lửa về phía trước. Sát thương 20.' },
+  ice:      { name: 'Băng Tỏa',  desc: 'Vùng băng quanh bạn, đóng băng đối thủ trong vùng 3 giây.' },
+  vitality: { name: 'Sinh Mộc',  desc: 'Hồi 50 HP (tối đa 100).' },
+  wind:     { name: 'Phong Trảm', desc: 'Lưỡi gió rộng hơn Lôi Trạch, theo hướng di chuyển. Sát thương 12.' },
+  poison:   { name: 'Độc Địa',   desc: 'Vùng độc kéo dài 5 giây, gây sát thương dần cho đối thủ trong vùng.' }
+};
+
+// ---- HTTP ----
+const html = fs.readFileSync(path.join(__dirname, 'index.html'));
+const server = http.createServer((q, s) => {
+  s.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+  s.end(html);
+});
+const wss = new WebSocketServer({ server });
+const PORT = process.env.PORT || 3000;
+server.listen(PORT, () => console.log('Chạy tại http://localhost:' + PORT));
+
+// ---- Phòng ----
+const rooms = new Map();
+const send = (ws, o) => { if (ws.readyState === 1) ws.send(JSON.stringify(o)); };
+
+function mkRoom(pub) {
+  let c;
+  do { c = String(1000 + Math.floor(Math.random() * 9000)); } while (rooms.has(c));
+  const r = { code: c, pub, players: [], proj: [], zones: [], fx: [], ev: [], last: Date.now() };
+  rooms.set(c, r);
+  return r;
+}
+function spawn(p) {
+  const s = SPAWN[p.i];
+  p.x = s.x; p.y = s.y; p.hp = MAXHP; p.frozen = 0; p.dead = 0; p.mx = p.my = 0;
+}
+function join(ws, room) {
+  const i = room.players.length;
+  const p = { ws, i, x: 0, y: 0, hp: MAXHP, dx: i ? -1 : 1, dy: 0, mx: 0, my: 0,
+              frozen: 0, dead: 0, sk: [...DEFAULT_SK], cdAt: {}, atkAt: 0 };
+  spawn(p);
+  room.players.push(p);
+  ws.room = room; ws.p = p;
+  if (room.players.length === 2) {
+    room.last = Date.now();
+    room.players.forEach(q => send(q.ws, { t: 'init', me: q.i, code: room.code }));
+  } else send(ws, { t: 'wait', code: room.code });
+}
+function leave(ws) {
+  const r = ws.room;
+  if (!r) return;
+  ws.room = null; ws.p = null;
+  rooms.delete(r.code);
+  r.players.forEach(q => { if (q.ws !== ws) { q.ws.room = null; q.ws.p = null; send(q.ws, { t: 'left' }); } });
+}
+
+// ---- Chiến đấu ----
+function dmg(room, p, v) {
+  p.hp = Math.max(0, p.hp - v);
+  room.ev.push({ x: p.x, y: p.y - R, v, c: 'd' });
+  if (p.hp === 0) { p.dead = Date.now() + RESPAWN; p.frozen = 0; p.mx = p.my = 0; }
+}
+function dSeg(px, py, x1, y1, x2, y2) {
+  const vx = x2 - x1, vy = y2 - y1, l2 = vx * vx + vy * vy;
+  let t = l2 ? ((px - x1) * vx + (py - y1) * vy) / l2 : 0;
+  t = Math.max(0, Math.min(1, t));
+  return Math.hypot(px - (x1 + t * vx), py - (y1 + t * vy));
+}
+// Đường thẳng tức thời (dùng cho Lôi Trạch, Phong Trảm, đánh thường)
+function line(room, p, len, w, d, c) {
+  const x2 = p.x + p.dx * len, y2 = p.y + p.dy * len;
+  room.fx.push({ x1: p.x, y1: p.y, x2, y2, w, c, end: Date.now() + 200 });
+  room.players.forEach(q => {
+    if (q !== p && !q.dead && dSeg(q.x, q.y, p.x, p.y, x2, y2) <= w / 2 + R) dmg(room, q, d);
+  });
+}
+function cast(room, p, id) {
+  const now = Date.now();
+  if (id === 'thunder') line(room, p, 450, 24, 15, '#ffe14d');
+  else if (id === 'wind') line(room, p, 350, 90, 12, '#a8e6ff');
+  else if (id === 'fireball') {
+    room.proj.push({ o: p, x: p.x + p.dx * (R + 10), y: p.y + p.dy * (R + 10),
+                     vx: p.dx * 450, vy: p.dy * 450, end: now + 1500 });
+  } else if (id === 'ice') {
+    room.zones.push({ k: 'ice', x: p.x, y: p.y, r: 150, end: now + 800 });
+    room.players.forEach(q => {
+      if (q !== p && !q.dead && Math.hypot(q.x - p.x, q.y - p.y) <= 150 + R) q.frozen = now + 3000;
+    });
+  } else if (id === 'vitality') {
+    const h = Math.min(50, MAXHP - p.hp);
+    p.hp += h;
+    room.ev.push({ x: p.x, y: p.y - R, v: h, c: 'h' });
+  } else if (id === 'poison') {
+    room.zones.push({ k: 'poison', o: p, x: p.x, y: p.y, r: 120, end: now + 5000, next: now + 500 });
+  }
+}
+
+function tick(room) {
+  const now = Date.now(), dt = Math.min(0.1, (now - room.last) / 1000);
+  room.last = now;
+  room.players.forEach(p => {
+    if (p.dead) { if (now >= p.dead) spawn(p); return; }
+    if (now < p.frozen || !(p.mx || p.my)) return;
+    p.x = Math.max(R, Math.min(W - R, p.x + p.mx * SPEED * dt));
+    p.y = Math.max(R, Math.min(H - R, p.y + p.my * SPEED * dt));
+    const n = Math.hypot(p.mx, p.my);
+    p.dx = p.mx / n; p.dy = p.my / n;
+  });
+  room.proj = room.proj.filter(b => {
+    b.x += b.vx * dt; b.y += b.vy * dt;
+    if (now > b.end || b.x < 0 || b.x > W || b.y < 0 || b.y > H) return false;
+    for (const q of room.players) {
+      if (q !== b.o && !q.dead && Math.hypot(q.x - b.x, q.y - b.y) <= R + 14) { dmg(room, q, 20); return false; }
+    }
+    return true;
+  });
+  room.zones = room.zones.filter(z => {
+    if (now >= z.end) return false;
+    if (z.k === 'poison' && now >= z.next) {
+      z.next += 500;
+      room.players.forEach(q => {
+        if ((POISON_HITS_OWNER || q !== z.o) && !q.dead && Math.hypot(q.x - z.x, q.y - z.y) <= z.r + R) dmg(room, q, 2);
+      });
+    }
+    return true;
+  });
+  room.fx = room.fx.filter(f => now < f.end);
+
+  const S = {
+    t: 's',
+    p: room.players.map(p => ({
+      x: Math.round(p.x), y: Math.round(p.y), hp: p.hp,
+      dx: +p.dx.toFixed(2), dy: +p.dy.toFixed(2),
+      fz: Math.max(0, p.frozen - now),
+      rs: p.dead ? Math.max(0, p.dead - now) : 0,
+      sk: p.sk,
+      cd: p.sk.map(id => id ? Math.max(0, (p.cdAt[id] || 0) - now) : 0),
+      ps: room.zones.some(z => z.k === 'poison' && z.o !== p && Math.hypot(p.x - z.x, p.y - z.y) <= z.r + R)
+    })),
+    b: room.proj.map(b => [Math.round(b.x), Math.round(b.y)]),
+    z: room.zones.map(z => ({ k: z.k, x: z.x, y: z.y, r: z.r, l: z.end - now })),
+    f: room.fx,
+    ev: room.ev
+  };
+  room.ev = [];
+  room.players.forEach(p => send(p.ws, S));
+}
+setInterval(() => rooms.forEach(r => { if (r.players.length === 2) tick(r); }), 33);
+
+// ---- Nhận lệnh từ người chơi ----
+function game(ws, m) {
+  const p = ws.p, room = ws.room, now = Date.now();
+  if (!room || room.players.length < 2) return;
+  if (m.t === 'in') {
+    let x = +m.mx || 0, y = +m.my || 0;
+    const n = Math.hypot(x, y);
+    if (n > 1) { x /= n; y /= n; }
+    p.mx = x; p.my = y;
+  } else if (p.dead) return;
+  else if (m.t === 'equip') {
+    if (!Array.isArray(m.sk) || Math.hypot(p.x - CHEST.x, p.y - CHEST.y) > CHEST_RANGE + 30) return;
+    const used = new Set();
+    p.sk = [0, 1, 2, 3, 4].map(i => {
+      const id = m.sk[i];
+      if (SK[id] && !used.has(id)) { used.add(id); return id; }
+      return null;
+    });
+  } else if (now < p.frozen) return;
+  else if (m.t === 'atk') {
+    if (now < p.atkAt) return;
+    p.atkAt = now + 600;
+    line(room, p, 75, 44, 5, '#ffffff');
+  } else if (m.t === 'skill') {
+    const id = p.sk[m.i | 0];
+    if (!id || now < (p.cdAt[id] || 0)) return;
+    p.cdAt[id] = now + CD;
+    cast(room, p, id);
+  }
+}
+
+wss.on('connection', ws => {
+  send(ws, { t: 'hello', W, H, R, MAXHP, CD, CHEST, CHEST_RANGE, SK });
+  ws.on('message', raw => {
+    let m; try { m = JSON.parse(raw); } catch { return; }
+    if (m.t === 'create') { leave(ws); join(ws, mkRoom(false)); }
+    else if (m.t === 'quick') {
+      leave(ws);
+      join(ws, [...rooms.values()].find(r => r.pub && r.players.length === 1) || mkRoom(true));
+    } else if (m.t === 'join') {
+      leave(ws);
+      const r = rooms.get(String(m.code));
+      if (!r) return send(ws, { t: 'err', m: 'Không tìm thấy phòng.' });
+      if (r.players.length >= 2) return send(ws, { t: 'err', m: 'Phòng đã đầy.' });
+      join(ws, r);
+    } else if (ws.p) game(ws, m);
+  });
+  ws.on('close', () => leave(ws));
+});
