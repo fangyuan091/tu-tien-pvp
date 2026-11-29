@@ -14,13 +14,14 @@ const PVE_SPAWN = { x: 350, y: 350 }, PVE_DUMMY = { x: W / 2, y: H / 2 }, PVE_CH
 // Lướt (dash): đi nhanh DASH_DIST đơn vị trong DASH_STEPS bước mô phỏng (9 bước = 150ms), hồi chiêu đúng 3 giây
 const DASH_DIST = 200, DASH_STEPS = 9, DASH_CD = 3000;
 const NAME_MAX = 12, CHAR_COUNT = 7; // tên tối đa 12 ký tự; số kiểu nhân vật (khớp với client)
-// Lôi Trạch: đánh xuống vùng mặt đất do người chơi chọn. Giữ nguyên sát thương 15 và bán kính vùng (= nửa bề rộng 75 của tia cũ) và tầm 450 (= độ dài tia cũ).
+// Lôi Trạch: đánh xuống vùng mặt đất do người chơi chọn. Sát thương 50; bán kính vùng (= nửa bề rộng 75 của tia cũ) và tầm 450 (= độ dài tia cũ) giữ nguyên.
 // Tia sét rơi sau THUNDER_DELAY ms (đủ để thấy tia giáng xuống và là lúc tính sát thương); hiệu ứng kéo dài tổng cộng THUNDER_MS.
-const THUNDER_R = 37.5, THUNDER_RANGE = 450, THUNDER_DMG = 15, THUNDER_DELAY = 300, THUNDER_MS = 700;
+// Nhanh hơn trước một chút: delay 300 -> 220 ms, tổng 700 -> 600 ms (client đọc cả hai qua gói 'hello').
+const THUNDER_R = 37.5, THUNDER_RANGE = 450, THUNDER_DMG = 50, THUNDER_DELAY = 220, THUNDER_MS = 600;
 const POISON_HITS_OWNER = false; // Độc Địa có gây sát thương cho chính người dùng không
 const DEFAULT_SK = ['thunder', 'fireball', 'ice', 'vitality', 'wind'];
 const SK = {
-  thunder:  { name: 'Lôi Trạch', desc: 'Giữ nút rồi kéo để chọn vùng, thả ra để sét giáng xuống vùng đó (trong tầm 450). Sát thương 15.' },
+  thunder:  { name: 'Lôi Trạch', desc: 'Giữ nút rồi kéo để chọn vùng, thả ra để sét giáng xuống vùng đó (trong tầm 450). Sát thương 50.' },
   fireball: { name: 'Hỏa Cầu',   desc: 'Bắn quả cầu lửa theo hướng ngắm. Sát thương 20.' },
   ice:      { name: 'Băng Tỏa',  desc: 'Vùng băng quanh bạn, đóng băng đối thủ trong vùng 3 giây.' },
   vitality: { name: 'Sinh Mộc',  desc: 'Hồi 30 HP (tối đa 100).' },
@@ -128,7 +129,7 @@ function cast(room, p, id, m) {
   if (id === 'thunder') {
     const t = thunderAt(p, m);
     room.zones.push({ k: 'thunder', o: p, x: t.x, y: t.y, r: THUNDER_R, end: now + THUNDER_MS, hit: now + THUNDER_DELAY });
-  } else if (id === 'wind') line(room, p, 350, 90, 50, '#a8e6ff');
+  } else if (id === 'wind') line(room, p, 350, 90, 12, '#a8e6ff');
   else if (id === 'fireball') {
     room.proj.push({ id: room.nextId++, o: p, x: p.x + p.dx * (R + 10), y: p.y + p.dy * (R + 10),
                      vx: p.dx * 450, vy: p.dy * 450, end: now + 1500 });
