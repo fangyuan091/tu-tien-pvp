@@ -9,6 +9,8 @@ const SNAP_EVERY = 2;       // gửi trạng thái mỗi 2 bước (30 lần/gi�
 const INPUT_TIMEOUT = 500;  // không nhận được lệnh di chuyển quá lâu thì đứng lại (ms)
 const CHEST = { x: 600, y: 350 }, CHEST_RANGE = 110;
 const SPAWN = [{ x: 150, y: 350 }, { x: 1050, y: 350 }];
+// Phòng tập (PvE): hình nộm đứng giữa đấu trường nên rương được dời lên phía trên
+const PVE_SPAWN = { x: 350, y: 350 }, PVE_DUMMY = { x: W / 2, y: H / 2 }, PVE_CHEST = { x: 600, y: 130 };
 const POISON_HITS_OWNER = false; // Độc Địa có gây sát thương cho chính người dùng không
 const DEFAULT_SK = ['thunder', 'fireball', 'ice', 'vitality', 'wind'];
 const SK = {
@@ -37,12 +39,12 @@ const send = (ws, o) => { if (ws.readyState === 1) ws.send(JSON.stringify(o)); }
 function mkRoom(pub) {
   let c;
   do { c = String(1000 + Math.floor(Math.random() * 9000)); } while (rooms.has(c));
-  const r = { code: c, pub, players: [], proj: [], zones: [], fx: [], ev: [], acc: 0, steps: 0, simT: 0, nextId: 1 };
+  const r = { code: c, pub, players: [], proj: [], zones: [], fx: [], ev: [], acc: 0, steps: 0, simT: 0, nextId: 1, chest: CHEST };
   rooms.set(c, r);
   return r;
 }
 function spawn(p) {
-  const s = SPAWN[p.i];
+  const s = p.home || SPAWN[p.i];
   p.x = s.x; p.y = s.y; p.hp = MAXHP; p.frozen = 0; p.dead = 0; p.mx = p.my = 0; p.next = null;
 }
 function join(ws, room) {
@@ -57,6 +59,20 @@ function join(ws, room) {
     room.players.forEach(q => send(q.ws, { t: 'init', me: q.i, code: room.code }));
   } else send(ws, { t: 'wait', code: room.code });
 }
+// Phòng tập: 1 người chơi + 1 hình nộm. Hình nộm nằm ở ô người chơi thứ 2 để dùng lại toàn bộ hệ thống chiến đấu.
+function joinPve(ws) {
+  const room = mkRoom(false);
+  room.chest = PVE_CHEST;
+  const mk = (i, sock, home) => ({ ws: sock, i, home, x: 0, y: 0, hp: MAXHP, dx: i ? -1 : 1, dy: 0, mx: 0, my: 0,
+    frozen: 0, dead: 0, sk: [...DEFAULT_SK], cdAt: {}, atkAt: 0, next: null, ack: 0, age: 0, inAt: Date.now() });
+  const p = mk(0, ws, PVE_SPAWN);
+  const dummy = mk(1, { readyState: 0 }, PVE_DUMMY); // không có kết nối: không gửi lệnh, không tấn công
+  dummy.dummy = true;
+  [p, dummy].forEach(spawn);
+  room.players.push(p, dummy);
+  ws.room = room; ws.p = p;
+  send(ws, { t: 'init', me: 0, code: room.code, pve: true, chest: room.chest });
+}
 function leave(ws) {
   const r = ws.room;
   if (!r) return;
@@ -67,7 +83,7 @@ function leave(ws) {
 
 // ---- Chiến đấu ----
 function dmg(room, p, v, k) {   // k: loại đòn, để client chọn đúng hiệu ứng
-  p.hp = Math.max(0, p.hp - v);
+  if (!p.dummy) p.hp = Math.max(0, p.hp - v); // hình nộm bất tử: chỉ hiện số sát thương
   room.ev.push({ x: p.x, y: p.y - R, v, c: 'd', k });
   if (p.hp === 0) { p.dead = Date.now() + RESPAWN; p.frozen = 0; p.mx = p.my = 0; }
 }
@@ -80,7 +96,7 @@ function dSeg(px, py, x1, y1, x2, y2) {
 // Đường thẳng tức thời (dùng cho Lôi Trạch, Phong Trảm, đánh thường)
 function line(room, p, len, w, d, c) {
   const x2 = p.x + p.dx * len, y2 = p.y + p.dy * len;
-  room.fx.push({ o: p.i, x1: p.x, y1: p.y, x2, y2, w, c, end: Date.now() + 200 });
+  room.fx.push({ id: room.nextId++, o: p.i, x1: p.x, y1: p.y, x2, y2, w, c, end: Date.now() + 200 });
   room.players.forEach(q => {
     if (q !== p && !q.dead && dSeg(q.x, q.y, p.x, p.y, x2, y2) <= w / 2 + R) dmg(room, q, d);
   });
@@ -111,6 +127,7 @@ function step(room) {
   const now = Date.now(), dt = STEP / 1000;
   room.simT += STEP;
   room.players.forEach(p => {
+    if (p.dummy) return; // hình nộm đứng yên
     if (p.next) { p.mx = p.next.mx; p.my = p.next.my; p.ack = p.next.seq; p.age = 0; p.next = null; }
     p.age += STEP;
     if (now - p.inAt > INPUT_TIMEOUT) p.mx = p.my = 0;
@@ -199,7 +216,7 @@ function game(ws, m) {
     setAim(p, m);
   } else if (p.dead) return;
   else if (m.t === 'equip') {
-    if (!Array.isArray(m.sk) || Math.hypot(p.x - CHEST.x, p.y - CHEST.y) > CHEST_RANGE + 30) return;
+    if (!Array.isArray(m.sk) || Math.hypot(p.x - room.chest.x, p.y - room.chest.y) > CHEST_RANGE + 30) return;
     const used = new Set();
     p.sk = [0, 1, 2, 3, 4].map(i => {
       const id = m.sk[i];
@@ -227,6 +244,8 @@ wss.on('connection', ws => {
     let m; try { m = JSON.parse(raw); } catch { return; }
     if (!m || typeof m !== 'object') return;
     if (m.t === 'create') { leave(ws); join(ws, mkRoom(false)); }
+    else if (m.t === 'pve') { leave(ws); joinPve(ws); }
+    else if (m.t === 'exit') leave(ws);
     else if (m.t === 'quick') {
       leave(ws);
       join(ws, [...rooms.values()].find(r => r.pub && r.players.length === 1) || mkRoom(true));
