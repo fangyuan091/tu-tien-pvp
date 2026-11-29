@@ -26,8 +26,36 @@ const SK = {
   ice:      { name: 'Băng Tỏa',  desc: 'Vùng băng quanh bạn, đóng băng đối thủ trong vùng 3 giây.' },
   vitality: { name: 'Sinh Mộc',  desc: 'Hồi 30 HP (tối đa 100).' },
   wind:     { name: 'Phong Trảm', desc: 'Lưỡi gió rộng hơn Lôi Trạch, theo hướng ngắm. Sát thương 12.' },
-  poison:   { name: 'Độc Địa',   desc: 'Vùng độc kéo dài 5 giây, gây sát thương dần cho đối thủ trong vùng.' }
+  poison:   { name: 'Độc Địa',   desc: 'Vùng độc kéo dài 5 giây, gây sát thương dần cho đối thủ trong vùng.' },
+  tamkhi:   { name: 'Tam Khí Quy Lai', desc: 'Hồi ngay 50 HP, sau đó mất dần 5 HP mỗi 1,5 giây (tổng mất tối đa 50 HP, không tự gây chết). Tăng 50% sát thương gây ra trong 7 giây.' }
 };
+
+// ---- Hệ thống hiệu ứng trạng thái (buff / debuff) dùng chung cho mọi kỹ năng ----
+// Mỗi loại hiệu ứng khai báo trong FX: name, debuff (true = có hại), dur (ms) và tùy chọn:
+//   mods: { dmgOut: 1.5 }       hệ số sát thương GÂY RA (nhiều hiệu ứng khác loại thì nhân với nhau)
+//   every + tick(room, p, e)    chạy mỗi `every` ms; trả về false để kết thúc hiệu ứng sớm
+//   init()                      dữ liệu riêng của từng hiệu ứng (vd. tổng HP đã hồi)
+// Áp lại cùng một loại = làm mới thời gian (KHÔNG cộng dồn). Một kỹ năng gọi applyFx nhiều lần để cho nhiều hiệu ứng cùng lúc.
+// Client nhận danh sách còn lại của mỗi người trong snapshot (p.fx) và tên/loại hiệu ứng trong gói 'hello'.
+const QI_MS = 1000;                                  // thời lượng hiệu ứng hình ảnh Tam Khí Quy Lai (client đọc qua 'hello')
+const QI_HEAL_NOW = 50;                              // hồi ngay khi dùng
+const QI_DRAIN = 5, QI_DRAIN_EVERY = 1500, QI_DRAIN_TOTAL = 50; // sau khi hồi: mất dần 5 HP mỗi 1500ms, tổng tối đa 50 HP (debuff, không gây chết người)
+const QI_BOOST = 1.5, QI_BOOST_MS = 7000;            // +50% sát thương gây ra trong 7 giây
+const FX = {
+  qi_drain: {
+    name: 'Suy Khí', debuff: true,
+    dur: QI_DRAIN_EVERY * QI_DRAIN_TOTAL / QI_DRAIN, // 10 nhịp x 1500ms = 15 giây: vừa đủ để mất hết 50 HP
+    every: QI_DRAIN_EVERY,
+    init: () => ({ lost: 0 }),
+    tick(room, p, e) {
+      const l = Math.min(QI_DRAIN, QI_DRAIN_TOTAL - e.data.lost, p.hp - 1); // không trừ xuống dưới 1 HP: hiệu ứng này không tự giết người dùng
+      if (l > 0) { p.hp -= l; e.data.lost += l; room.ev.push({ x: p.x, y: p.y - R, v: l, c: 'd', k: 'drain' }); } // không chịu hệ số sát thương, chỉ hiện số
+      return e.data.lost < QI_DRAIN_TOTAL;           // đủ 50 HP thì tự kết thúc
+    }
+  },
+  qi_power: { name: 'Khí Lực', debuff: false, dur: QI_BOOST_MS, mods: { dmgOut: QI_BOOST } }
+};
+const FX_PUBLIC = Object.fromEntries(Object.entries(FX).map(([id, d]) => [id, { name: d.name, debuff: !!d.debuff }]));
 
 // ---- HTTP ----
 const html = fs.readFileSync(path.join(__dirname, 'index.html'));
@@ -56,7 +84,7 @@ function mkRoom(pub) {
 }
 function spawn(p) {
   const s = p.home || SPAWN[p.i];
-  p.x = s.x; p.y = s.y; p.hp = MAXHP; p.frozen = 0; p.dead = 0; p.dash = null; p.mx = p.my = 0; p.next = null;
+  p.x = s.x; p.y = s.y; p.hp = MAXHP; p.frozen = 0; p.dead = 0; p.dash = null; p.mx = p.my = 0; p.next = null; p.fx = [];
 }
 function join(ws, room, prof) {
   const i = room.players.length;
@@ -95,10 +123,42 @@ function leave(ws) {
 }
 
 // ---- Chiến đấu ----
-function dmg(room, p, v, k) {   // k: loại đòn, để client chọn đúng hiệu ứng
+// Hiệu ứng trạng thái: áp dụng / gỡ / chạy nhịp / hệ số sát thương
+function applyFx(room, p, id, o) {
+  const d = FX[id]; if (!d || p.dead) return;
+  const now = Date.now(), dur = (o && o.dur) || d.dur;
+  p.fx = p.fx.filter(e => e.id !== id);           // cùng loại: thay bằng bản mới, không cộng dồn
+  p.fx.push({ id, start: now, end: now + dur, dur, next: d.every ? now + d.every : 0, data: d.init ? d.init() : {} });
+}
+const removeFx = (p, id) => { p.fx = p.fx.filter(e => e.id !== id); };
+function tickFx(room, p, now) {
+  if (!p.fx.length) return;
+  p.fx = p.fx.filter(e => {
+    const d = FX[e.id];
+    // nhịp cuối rơi đúng lúc hết hạn vẫn được chạy trước khi gỡ
+    if (d && d.tick) while (!e.done && e.next <= now && e.next <= e.end) { e.next += d.every; if (d.tick(room, p, e) === false) e.done = true; }
+    return !e.done && now < e.end;
+  });
+}
+function outMul(p, now) {                         // hệ số sát thương gây ra của người chơi tại thời điểm now
+  let m = 1;
+  for (const e of p.fx) { const d = FX[e.id]; if (d && d.mods && d.mods.dmgOut && now < e.end) m *= d.mods.dmgOut; }
+  return m;
+}
+function heal(room, p, v, k) {                    // hồi tối đa v, không vượt MAXHP; trả về số HP thật sự hồi
+  const h = Math.max(0, Math.min(v, MAXHP - p.hp));
+  if (h > 0) { p.hp += h; room.ev.push({ x: p.x, y: p.y - R, v: h, c: 'h', k }); }
+  return h;
+}
+// src: người gây sát thương (để áp hệ số buff/debuff). ev.v = sát thương thật, ev.b = sát thương gốc (chỉ gửi khi khác nhau; client dùng b để chọn hiệu ứng trúng đòn)
+function dmg(room, p, v, k, src) {   // k: loại đòn, để client chọn đúng hiệu ứng
+  const base = v;
+  if (src) v = Math.round(v * outMul(src, Date.now()));
   if (!p.dummy) p.hp = Math.max(0, p.hp - v); // hình nộm bất tử: chỉ hiện số sát thương
-  room.ev.push({ x: p.x, y: p.y - R, v, c: 'd', k });
-  if (p.hp === 0) { p.dead = Date.now() + RESPAWN; p.frozen = 0; p.mx = p.my = 0; p.dash = null; }
+  const ev = { x: p.x, y: p.y - R, v, c: 'd', k };
+  if (v !== base) ev.b = base;
+  room.ev.push(ev);
+  if (p.hp === 0) { p.dead = Date.now() + RESPAWN; p.frozen = 0; p.mx = p.my = 0; p.dash = null; p.fx = []; }
 }
 function dSeg(px, py, x1, y1, x2, y2) {
   const vx = x2 - x1, vy = y2 - y1, l2 = vx * vx + vy * vy;
@@ -111,7 +171,7 @@ function line(room, p, len, w, d, c) {
   const x2 = p.x + p.dx * len, y2 = p.y + p.dy * len;
   room.fx.push({ id: room.nextId++, o: p.i, x1: p.x, y1: p.y, x2, y2, w, c, end: Date.now() + 200 });
   room.players.forEach(q => {
-    if (q !== p && !q.dead && dSeg(q.x, q.y, p.x, p.y, x2, y2) <= w / 2 + R) dmg(room, q, d);
+    if (q !== p && !q.dead && dSeg(q.x, q.y, p.x, p.y, x2, y2) <= w / 2 + R) dmg(room, q, d, undefined, p);
   });
 }
 // Vị trí sét do client gửi (tx, ty): chỉ nhận số hữu hạn, giới hạn trong tầm đánh quanh người tung và trong đấu trường (cả vùng nằm trọn trong tường)
@@ -144,6 +204,11 @@ function cast(room, p, id, m) {
     room.ev.push({ x: p.x, y: p.y - R, v: h, c: 'h' });
   } else if (id === 'poison') {
     room.zones.push({ k: 'poison', o: p, x: p.x, y: p.y, r: 120, end: now + 5000, next: now + 500 });
+  } else if (id === 'tamkhi') {
+    heal(room, p, QI_HEAL_NOW);                  // hồi ngay (không vượt MAXHP)
+    applyFx(room, p, 'qi_drain');                // mất dần HP (debuff): theo dõi riêng
+    applyFx(room, p, 'qi_power');                // +50% sát thương 7 giây: theo dõi riêng, áp lại chỉ làm mới thời gian
+    room.zones.push({ k: 'qi', o: p, x: p.x, y: p.y, r: 0, end: now + QI_MS }); // chỉ để hai bên cùng thấy hiệu ứng hình ảnh
   }
 }
 
@@ -152,6 +217,7 @@ function step(room) {
   const now = Date.now(), dt = STEP / 1000;
   room.simT += STEP;
   room.players.forEach(p => {
+    tickFx(room, p, now); // hiệu ứng trạng thái chạy cả lúc bị băng; chết thì đã bị xóa sạch
     if (p.dummy) return; // hình nộm đứng yên
     if (p.next) { p.mx = p.next.mx; p.my = p.next.my; p.ack = p.next.seq; p.age = 0; p.next = null; }
     p.age += STEP;
@@ -173,7 +239,7 @@ function step(room) {
     b.x += b.vx * dt; b.y += b.vy * dt;
     if (now > b.end || b.x < 0 || b.x > W || b.y < 0 || b.y > H) return false;
     for (const q of room.players) {
-      if (q !== b.o && !q.dead && Math.hypot(q.x - b.x, q.y - b.y) <= R + 70) { dmg(room, q, 20); return false; }
+      if (q !== b.o && !q.dead && Math.hypot(q.x - b.x, q.y - b.y) <= R + 70) { dmg(room, q, 20, undefined, b.o); return false; }
     }
     return true;
   });
@@ -181,14 +247,15 @@ function step(room) {
     if (z.k === 'thunder' && z.hit && now >= z.hit) { // sét chạm đất: tính sát thương một lần, đúng vị trí người chơi lúc này
       z.hit = 0;
       room.players.forEach(q => {
-        if (q !== z.o && !q.dead && Math.hypot(q.x - z.x, q.y - z.y) <= z.r + R) dmg(room, q, THUNDER_DMG);
+        if (q !== z.o && !q.dead && Math.hypot(q.x - z.x, q.y - z.y) <= z.r + R) dmg(room, q, THUNDER_DMG, undefined, z.o);
       });
     }
+    if (z.k === 'qi') { z.x = z.o.x; z.y = z.o.y; } // hiệu ứng hình ảnh bám theo người tung
     if (now >= z.end) return false;
     if (z.k === 'poison' && now >= z.next) {
       z.next += 500;
       room.players.forEach(q => {
-        if ((POISON_HITS_OWNER || q !== z.o) && !q.dead && Math.hypot(q.x - z.x, q.y - z.y) <= z.r + R) dmg(room, q, 5, 'poison');
+        if ((POISON_HITS_OWNER || q !== z.o) && !q.dead && Math.hypot(q.x - z.x, q.y - z.y) <= z.r + R) dmg(room, q, 5, 'poison', z.o);
       });
     }
     return true;
@@ -210,7 +277,8 @@ function snapshot(room) {
       rs: p.dead ? Math.max(0, p.dead - now) : 0,
       sk: p.sk,
       cd: p.sk.map(id => id ? Math.max(0, (p.cdAt[id] || 0) - now) : 0),
-      ps: room.zones.some(z => z.k === 'poison' && z.o !== p && Math.hypot(p.x - z.x, p.y - z.y) <= z.r + R)
+      ps: room.zones.some(z => z.k === 'poison' && z.o !== p && Math.hypot(p.x - z.x, p.y - z.y) <= z.r + R),
+      fx: p.fx.map(e => [e.id, Math.max(0, e.end - now), e.dur])   // hiệu ứng trạng thái: [loại, ms còn lại, tổng ms]
     })),
     b: room.proj.map(b => [Math.round(b.x), Math.round(b.y), b.id]),
     z: room.zones.map(z => ({ k: z.k, o: z.o.i, x: z.x, y: z.y, r: z.r, l: z.end - now })),
@@ -286,7 +354,7 @@ function game(ws, m) {
 }
 
 wss.on('connection', ws => {
-  send(ws, { t: 'hello', W, H, R, SPEED, MAXHP, CD, CHEST, CHEST_RANGE, SK, DASH_DIST, DASH_MS: DASH_STEPS * STEP, DASH_CD, THUNDER_R, THUNDER_RANGE, THUNDER_DELAY, THUNDER_MS });
+  send(ws, { t: 'hello', W, H, R, SPEED, MAXHP, CD, CHEST, CHEST_RANGE, SK, DASH_DIST, DASH_MS: DASH_STEPS * STEP, DASH_CD, THUNDER_R, THUNDER_RANGE, THUNDER_DELAY, THUNDER_MS, QI_MS, FX: FX_PUBLIC });
   ws.on('message', raw => {
     let m; try { m = JSON.parse(raw); } catch { return; }
     if (!m || typeof m !== 'object') return;
