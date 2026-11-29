@@ -15,7 +15,7 @@ const SK = {
   thunder:  { name: 'Lôi Trạch', desc: 'Tia sét bắn thẳng theo hướng ngắm. Sát thương 15.' },
   fireball: { name: 'Hỏa Cầu',   desc: 'Bắn quả cầu lửa theo hướng ngắm. Sát thương 20.' },
   ice:      { name: 'Băng Tỏa',  desc: 'Vùng băng quanh bạn, đóng băng đối thủ trong vùng 3 giây.' },
-  vitality: { name: 'Sinh Mộc',  desc: 'Hồi 50 HP (tối đa 100).' },
+  vitality: { name: 'Sinh Mộc',  desc: 'Hồi 25 HP (tối đa 100).' },
   wind:     { name: 'Phong Trảm', desc: 'Lưỡi gió rộng hơn Lôi Trạch, theo hướng ngắm. Sát thương 12.' },
   poison:   { name: 'Độc Địa',   desc: 'Vùng độc kéo dài 5 giây, gây sát thương dần cho đối thủ trong vùng.' }
 };
@@ -88,7 +88,7 @@ function line(room, p, len, w, d, c) {
 function cast(room, p, id) {
   const now = Date.now();
   if (id === 'thunder') line(room, p, 450, 24, 15, '#ffe14d');
-  else if (id === 'wind') line(room, p, 350, 90, 12, '#a8e6ff');
+  else if (id === 'wind') line(room, p, 350, 200, 25, '#a8e6ff');
   else if (id === 'fireball') {
     room.proj.push({ id: room.nextId++, o: p, x: p.x + p.dx * (R + 10), y: p.y + p.dy * (R + 10),
                      vx: p.dx * 450, vy: p.dy * 450, end: now + 1500 });
@@ -98,7 +98,7 @@ function cast(room, p, id) {
       if (q !== p && !q.dead && Math.hypot(q.x - p.x, q.y - p.y) <= 150 + R) q.frozen = now + 3000;
     });
   } else if (id === 'vitality') {
-    const h = Math.min(50, MAXHP - p.hp);
+    const h = Math.min(25, MAXHP - p.hp);
     p.hp += h;
     room.ev.push({ x: p.x, y: p.y - R, v: h, c: 'h' });
   } else if (id === 'poison') {
