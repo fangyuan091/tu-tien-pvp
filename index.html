@@ -57,6 +57,7 @@ h2{margin:0;font-size:22px;color:#ffd23f}
 .fxi .ft{position:absolute;left:0;right:0;bottom:3px;text-align:center;font-size:10px;line-height:10px;color:#fff;text-shadow:1px 0 #000,-1px 0 #000,0 1px #000,0 -1px #000}
 .fxi .fb{position:absolute;left:0;bottom:0;height:3px;background:var(--fc)}
 #fsBtn{position:fixed;right:calc(8px + env(safe-area-inset-right));top:6px;display:none;padding:6px 10px;font-size:12px;opacity:.85}
+#dumBtn{z-index:3!important;font-size:15px;padding:10px 16px;position:fixed;left:50%;top:10px;transform:translateX(-50%);display:none;white-space:nowrap}
 #chestBtn{z-index:3!important;font-size:17px;padding:12px 20px;position:fixed;left:50%;top:10px;transform:translateX(-50%);display:none;background:#b8862b;box-shadow:0 0 0 3px #1a110a,inset 0 3px 0 #ffd87a,inset 0 -4px 0 #7a5614}
 #chest{gap:8px}
 #chest h2{font-size:18px}
@@ -106,6 +107,7 @@ button.sm{padding:10px 12px}
   <button id="fsBtn">Toàn màn hình</button>
   <button id="exitBtn">Thoát phòng tập</button>
   <button id="chestBtn">Mở rương</button>
+  <button id="dumBtn"></button>
   <div id="tgtHint"></div>
   <div id="ctrl">
     <div id="aim"><canvas id="ab" width="34" height="34"></canvas><canvas id="aknob" width="14" height="14"></canvas></div>
@@ -571,6 +573,8 @@ fsUpdate();
 
 // ================= RƯƠNG KỸ NĂNG (logic không đổi) =================
 let selMv = null; // ô Thân Pháp (thay thế Lướt), tách riêng khỏi 5 ô kỹ năng
+// Nút cài đặt hình nộm (phòng tập): gửi trạng thái muốn đặt; server kiểm tra khoảng cách và quyết định
+$('dumBtn').onclick = () => { if (S && pve) send({ t: 'dummy', on: !S.p[1].act }); };
 $('chestBtn').onclick = () => { releaseAll(); sel = S.p[me].sk.slice(); selMv = S.p[me].mv || null; cpath = []; $('cmsg').textContent = ''; renderChest(); $('chest').classList.add('on'); };
 $('bDone').onclick = () => { send({ t: 'equip', sk: sel, mv: selMv }); $('chest').classList.remove('on'); };
 $('bBack').onclick = () => { cpath.pop(); $('cmsg').textContent = ''; renderChest(); };
@@ -1575,8 +1579,8 @@ function frame(T) {
     }
     if (p.ps && !dead && Math.random() < .25) rise(q.x / 4 + (Math.random() - .5) * 12, q.y / 4, TOX, 600, 1, 10);
     L.globalAlpha = 1;
-    // thanh HP (hình nộm bất tử nên không có)
-    if (!isDummy) {
+    // thanh HP (hình nộm ở chế độ thường bất tử nên không có)
+    if (!isDummy || p.act) {
       const bx = -13, by = Math.round(top) - 7, w = Math.round(24 * p.hp / G.MAXHP);
       px(bx, by, '#000', 26, 5); px(bx + 1, by + 1, '#3a1a1a', 24, 3);
       if (w > 0) { px(bx + 1, by + 1, p.hp > 50 ? '#4cd04c' : p.hp > 25 ? '#f0c030' : '#e04040', w, 3); px(bx + 1, by + 1, 'rgba(255,255,255,.45)', w, 1); }
@@ -1591,7 +1595,7 @@ function frame(T) {
     if (dead) num(Math.ceil(p.rs / 1000), 0, -5, '#fff');
     // choáng: của mình theo gói mới nhất (khớp lúc được điều khiển lại), chỉ bắt đầu hiện khi hình ảnh đã tới lúc nổ; của đối thủ theo thời điểm nội suy. Hết giờ là tắt ngay.
     const stunMs = i === me ? ((V.a.p[i].st > 0 || V.b.p[i].st > 0) ? mp.st - (now - recvAt) : 0) : p.st - Math.max(0, V.t - V.a.st);
-    if (stunMs > 0 && !dead) drawStunStars(T, isDummy ? Math.round(top) - 5 : Math.round(top) - 7 - 9 - (i === me ? 19 : 15));
+    if (stunMs > 0 && !dead) drawStunStars(T, isDummy && !p.act ? Math.round(top) - 5 : Math.round(top) - 7 - 9 - (i === me ? 19 : 15));
     cx.restore();
   });
 
@@ -1647,6 +1651,10 @@ function frame(T) {
   // dùng vị trí của server để khớp với kiểm tra phía server
   const near = mp.rs === 0 && Math.hypot(mp.x - chestPos.x, mp.y - chestPos.y) < G.CHEST_RANGE;
   $('chestBtn').style.display = near ? 'block' : 'none';
+  const dm = pve && S.p[1], nearDum = !!dm && mp.rs === 0 && Math.hypot(mp.x - dm.x, mp.y - dm.y) < G.DUM_RANGE, db = $('dumBtn');
+  db.style.display = nearDum ? 'block' : 'none';
+  db.style.top = near ? '66px' : '10px'; // nhường chỗ nếu nút Mở rương cũng đang hiện
+  if (nearDum) { const t = dm.act ? '⚙ Hình nộm: Active · Bấm để tắt' : '⚙ Hình nộm: Thường · Bấm để bật'; if (db.textContent !== t) db.textContent = t; }
 }
 
 // Chỉ báo hướng ngắm quanh nhân vật mình (gốc tọa độ = tâm nhân vật)

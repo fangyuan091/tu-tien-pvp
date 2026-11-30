@@ -42,6 +42,9 @@ const HT_DMG = 20, HT_CD = 8000, HT_SPEED = FIREBALL_SPEED, HT_TURN_STEPS = 30, 
 // Dùng lại khi khiên còn: làm mới thời gian của đúng lớp khiên đó (quy ước chung của applyFx: không cộng dồn).
 // Phòng tập: hình nộm bị đẩy sẽ trượt về chỗ cũ (KT_RETURN đơn vị mỗi bước) sau khi hết choáng. KT_LINGER: thời gian còn gửi thông tin vụ nổ cho client vẽ.
 const KT_MS = 45000, KT_CD = 30000, KT_R = 180, KT_KB = 160, KT_KB_STEPS = 12, STUN_MS = 1500, KT_LINGER = 1300, KT_RETURN = 6;
+// Phòng tập, chế độ Active của hình nộm (bật/tắt bằng nút khi đứng trong tầm DUM_RANGE): có DUM_HP máu, đuổi theo với tốc độ DUM_SPEED, dừng ở khoảng cách DUM_STOP,
+// và khi đối thủ trong khoảng DUM_REACH thì đánh thường gây DUM_DMG sát thương mỗi DUM_ATK_MS (lần đầu cũng chờ ngần đó sau khi bật). Hết máu thì về lại chế độ thường ngay.
+const DUM_RANGE = 110, DUM_HP = 100, DUM_DMG = 1, DUM_SPEED = 150, DUM_STOP = 60, DUM_REACH = 80, DUM_ATK_MS = 1000;
 const POISON_HITS_OWNER = false; // Độc Địa có gây sát thương cho chính người dùng không
 const DEFAULT_SK = ['thunder', 'fireball', 'ice', 'vitality', 'wind'];
 const SK = {
@@ -216,10 +219,11 @@ function dmg(room, p, v, k, src) {   // k: loại đòn, để client chọn đ�
   if (ktAbsorb(room, p)) return;      // Khí Thuẫn: không mất máu, không hiện số
   const base = v;
   if (src) v = Math.round(v * outMul(src, Date.now()));
-  if (!p.dummy) p.hp = Math.max(0, p.hp - v); // hình nộm bất tử: chỉ hiện số sát thương
+  if (!p.dummy || p.active) p.hp = Math.max(0, p.hp - v); // hình nộm ở chế độ thường bất tử: chỉ hiện số sát thương
   const ev = { x: p.x, y: p.y - R, v, c: 'd', k };
   if (v !== base) ev.b = base;
   room.ev.push(ev);
+  if (p.hp === 0 && p.dummy) return setDummy(p, false); // hình nộm Active hết máu: về chế độ thường ngay, không có thời gian chết
   if (p.hp === 0) { p.dead = Date.now() + RESPAWN; p.frozen = 0; p.mx = p.my = 0; p.dash = null; p.tp = null; p.fx = []; p.swords = []; p.kk = null; p.kb = null; }
 }
 function dSeg(px, py, x1, y1, x2, y2) {
@@ -445,13 +449,39 @@ function cast(room, p, id, m) {
   }
 }
 
+// Bật / tắt chế độ Active. Cả hai chiều đều đặt lại sạch: đầy máu, hết hiệu ứng. Tắt (hoặc hết máu) thì đưa về chỗ cũ.
+function setDummy(d, on) {
+  d.active = on; d.hp = DUM_HP;
+  d.frozen = 0; d.fx = []; d.kb = null; d.atkAt = Date.now() + DUM_ATK_MS;
+  if (!on) { d.x = d.home.x; d.y = d.home.y; d.dx = -1; d.dy = 0; d.tj = (d.tj | 0) + 1; } // tj: client nhảy thẳng, không trượt
+}
+// Một bước của hình nộm đang Active: đuổi theo người chơi rồi đánh. Bị đẩy / choáng / đóng băng thì chịu như người thường.
+function dummyAct(room, d, now, dt) {
+  if (d.kb) return kbStep(d);
+  if (stunLeft(d, now) || now < d.frozen) return;
+  const t = room.players.find(q => q !== d && !q.dead);
+  if (!t) return;                           // người chơi đang chết: đứng chờ
+  const dx = t.x - d.x, dy = t.y - d.y, n = Math.hypot(dx, dy);
+  if (n >= 1) { d.dx = dx / n; d.dy = dy / n; }
+  if (n > DUM_STOP) {
+    const k = Math.min(DUM_SPEED * dt, n - DUM_STOP);
+    d.x = Math.max(R, Math.min(W - R, d.x + d.dx * k));
+    d.y = Math.max(R, Math.min(H - R, d.y + d.dy * k));
+  }
+  if (Math.hypot(t.x - d.x, t.y - d.y) <= DUM_REACH && now >= d.atkAt) {
+    d.atkAt = now + DUM_ATK_MS;
+    line(room, d, 75, 44, DUM_DMG, '#ffffff'); // cùng đòn đánh thường của người chơi (đi qua dmg() nên Khí Thuẫn chặn được)
+  }
+}
+
 // Một bước mô phỏng với thời gian cố định. Chỉ server quyết định vị trí thật.
 function step(room) {
   const now = Date.now(), dt = STEP / 1000;
   room.simT += STEP;
   room.players.forEach(p => {
     tickFx(room, p, now); // hiệu ứng trạng thái chạy cả lúc bị băng; chết thì đã bị xóa sạch
-    if (p.dummy) { // hình nộm đứng yên; chỉ bị Khí Thuẫn đẩy, hết choáng thì trượt về chỗ cũ
+    if (p.dummy && p.active) return dummyAct(room, p, now, dt);
+    if (p.dummy) { // chế độ thường: hình nộm đứng yên; chỉ bị Khí Thuẫn đẩy, hết choáng thì trượt về chỗ cũ
       if (p.kb) kbStep(p);
       else if (!stunLeft(p, now)) {
         const dx = p.home.x - p.x, dy = p.home.y - p.y, d = Math.hypot(dx, dy), k = d > KT_RETURN ? KT_RETURN / d : 1;
@@ -519,6 +549,7 @@ function snapshot(room) {
     st: Math.round(room.simT),   // đồng hồ mô phỏng, client dùng để nội suy
     p: room.players.map(p => ({
       x: +p.x.toFixed(1), y: +p.y.toFixed(1), hp: p.hp,
+      act: p.active ? 1 : undefined,   // hình nộm đang Active
       ack: p.ack, age: Math.round(p.age),   // lệnh di chuyển đã áp dụng và đã chạy bao lâu
       di: p.dashId, dl: p.dash ? p.dash.left : 0, dc: Math.max(0, p.dashAt - now),  // lướt: mã lệnh gần nhất, số bước còn lại, hồi chiêu (ms)
       mv: p.mv || null, mc: p.mv ? Math.max(0, (p.cdAt[p.mv] || 0) - now) : 0,  // Thân Pháp đang trang bị (thay Lướt) + hồi chiêu còn lại (ms)
@@ -589,6 +620,11 @@ function game(ws, m) {
     p.dash = { dx: x / n, dy: y / n, left: DASH_STEPS };
     setAim(p, m);
   } else if (p.dead) return;
+  else if (m.t === 'dummy') { // chỉ phòng tập, phải đứng gần hình nộm; client gửi rõ trạng thái muốn đặt nên bấm lặp không bị đảo ngược
+    const d = room.players[1], on = !!m.on;
+    if (!d.dummy || !!d.active === on || Math.hypot(p.x - d.x, p.y - d.y) > DUM_RANGE + 30) return;
+    setDummy(d, on);
+  }
   else if (m.t === 'equip') {
     if (!Array.isArray(m.sk) || Math.hypot(p.x - room.chest.x, p.y - room.chest.y) > CHEST_RANGE + 30) return;
     const used = new Set();
@@ -621,7 +657,7 @@ function game(ws, m) {
 }
 
 wss.on('connection', ws => {
-  send(ws, { t: 'hello', W, H, R, SPEED, MAXHP, CD, CHEST, CHEST_RANGE, SK, DASH_DIST, DASH_MS: DASH_STEPS * STEP, DASH_CD, THUNDER_R, THUNDER_RANGE, THUNDER_DELAY, THUNDER_MS, QI_MS, KA_SPIN, KA_MAX, KA_LIFE, KA_LEN, KA_HALFW, KK_SPEED, KK_WINDUP_MS: KK_WINDUP_STEPS * STEP, HT_SPEED, HT_TRAIL, HT_WALL, KT_R, FX: FX_PUBLIC });
+  send(ws, { t: 'hello', W, H, R, SPEED, MAXHP, CD, CHEST, CHEST_RANGE, SK, DASH_DIST, DASH_MS: DASH_STEPS * STEP, DASH_CD, THUNDER_R, THUNDER_RANGE, THUNDER_DELAY, THUNDER_MS, QI_MS, KA_SPIN, KA_MAX, KA_LIFE, KA_LEN, KA_HALFW, KK_SPEED, KK_WINDUP_MS: KK_WINDUP_STEPS * STEP, HT_SPEED, HT_TRAIL, HT_WALL, KT_R, DUM_RANGE, FX: FX_PUBLIC });
   ws.on('message', raw => {
     let m; try { m = JSON.parse(raw); } catch { return; }
     if (!m || typeof m !== 'object') return;
