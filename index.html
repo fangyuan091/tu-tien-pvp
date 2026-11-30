@@ -172,7 +172,7 @@ function on(m) {
     me = m.me; S = null; floats = []; parts = []; rings = []; disp = [{}, {}]; playing = true;
     resetSync(); releaseAll(); aim.x = me ? -1 : 1; aim.y = 0; fxClear();
     // hàng hiệu ứng trạng thái: phòng tập có nút Thoát ở trên nên dời xuống dưới nút
-    pve = !!m.pve; fxRow.style.top = pve ? '76px' : '40px'; chestPos = m.chest || G.CHEST; ground = mkGround(chestPos); windFx.clear(); slashFx.clear(); tpFx.clear(); kaView.clear(); kaGhost = []; kkView.clear(); kkGhost = []; camCur = camSm = null; camTj = 0; hitFx = []; boomDone.clear(); shake.amp = 0;
+    pve = !!m.pve; fxRow.style.top = pve ? '76px' : '40px'; chestPos = m.chest || G.CHEST; ground = mkGround(chestPos); windFx.clear(); slashFx.clear(); tpFx.clear(); kaView.clear(); kaGhost = []; kkView.clear(); kkGhost = []; htSeen.clear(); htDraw = []; camCur = camSm = null; camTj = 0; hitFx = []; boomDone.clear(); shake.amp = 0;
     $('lobby').classList.remove('on'); $('ui').classList.add('on');
     $('info').textContent = pve ? 'Phòng tập' : 'Phòng ' + m.code;
     $('exitBtn').style.display = pve ? 'block' : 'none';
@@ -437,9 +437,10 @@ const ICON = {
   dash: ['b..w...', '.b..w..', '..b..w.', '...b..w', '..b..w.', '.b..w..', 'b..w...'],
   langba: ['.wwwww.', '....wv.', '...wv..', '..wwv..', '.wv....', 'wv.....', 'wwwww..'],
   kiemanh: ['.....wv', '....wv.', '...wv..', 'V.wv...', '.Vv....', 'V.V....', 'V......'],
+  huyettien: ['.......', '....r..', '....rr.', 'rrrrwwr', '....rr.', '....r..', '.......'],
   khongkiem: ['...v...', 'VVvwww.', '...v...', '.....v.', '.VVvwww', '.....v.', '.......']
 };
-const TINT = { thunder: '#2f3590', fireball: '#9a3a18', ice: '#2a6a9a', vitality: '#2a7a38', wind: '#4a7a9a', poison: '#6a3a8a', tamkhi: '#3a3470', dash: '#3a5f9f', langba: '#3a2f9a', kiemanh: '#2c2478', khongkiem: '#1f1a6a' };
+const TINT = { thunder: '#2f3590', fireball: '#9a3a18', ice: '#2a6a9a', vitality: '#2a7a38', wind: '#4a7a9a', poison: '#6a3a8a', tamkhi: '#3a3470', dash: '#3a5f9f', langba: '#3a2f9a', kiemanh: '#2c2478', khongkiem: '#1f1a6a', huyettien: '#4a0710' };
 function btnDisc(c, S, inset) { c.beginPath(); const r = S / 2 - inset; for (let y = 0; y < S; y++) { const dy = y + .5 - S / 2; if (Math.abs(dy) > r) continue; const hw = Math.sqrt(r * r - dy * dy); const x0 = Math.round(S / 2 - hw), x1 = Math.round(S / 2 + hw); c.rect(x0, y, x1 - x0, 1); } }
 function drawSkill(g, id, rows) {
   L = g; g.clearRect(0, 0, 14, 14);
@@ -576,7 +577,7 @@ const TREE = [
     { id: 'quang',   name: 'Quang',     col: '#ffe14d', sk: [] },
     { id: 'am',      name: 'Ám',        col: '#7a4a9a', sk: [] },
     { id: 'kiem',    name: 'Kiếm Đạo',  col: '#c0c8d8', sk: ['kiemanh', 'khongkiem'] },
-    { id: 'huyet',   name: 'Huyết',     col: '#b0202a', sk: [] },
+    { id: 'huyet',   name: 'Huyết',     col: '#b0202a', sk: ['huyettien'] },
     { id: 'bienhoa', name: 'Biến Hóa',  col: '#d070d0', sk: [] },
     { id: 'khi',     name: 'Khí',       col: '#9ab8ff', sk: ['tamkhi'] }
   ] },
@@ -725,6 +726,7 @@ function impact(e, now) {
   else if (e.k === 'poison') burst(x, y, 4, 14, TOX, 450, 2);
   else if (e.k === 'kiem') { burst(x, y, 12, 55, KA_COLS, 320, 1); rings.push({ x, y, t0: now, c: '#cfc8ff', r0: 2, r1: 9, life: 220 }); } // Kiếm Ảnh trúng người
   else if (e.k === 'kk') { burst(x, y, 16, 75, KA_COLS, 340, 1); rings.push({ x, y, t0: now, c: '#fff', r0: 2, r1: 10, life: 200 }, { x, y, t0: now, c: '#8a7aff', r0: 3, r1: 15, life: 300 }); } // Khống Kiếm trúng người
+  else if (e.k === 'ht') { burst(x, y, 20, 70, HT_COLS, 400, 2); rings.push({ x, y, t0: now, c: '#ff4a55', r0: 2, r1: 13, life: 300 }); } // Huyết Tiễn trúng người (phải đứng trước nhánh theo sát thương: cùng 20 với Hỏa Cầu)
   else if (bv === 20) { burst(x, y, 28, 60, FIRE, 450, 2); rings.push({ x, y, t0: now, c: '#ffb02e', r0: 2, r1: 11, life: 300 }); }
   else if (bv === 35) { // sét trúng người: nổ mạnh
     burst(x, y, 34, 120, BOOM, 380, 2); burst(x, y, 22, 150, SPARK, 320, 1);
@@ -1168,6 +1170,105 @@ function drawKk(T) {
   });
 }
 
+// ================= HUYẾT TIỄN: mũi tên máu =================
+// Server gửi S.ht = [{ id, o, s: [[thời điểm, x, y, góc]] (điểm phóng + mỗi nhịp đổi hướng 500ms), e: 0 | [thời điểm, x, y, 'hit'|'wall'|'life'] }].
+// Mọi hình ảnh (vị trí, vệt, nhịp đổi hướng, kết thúc) được TÍNH từ dữ liệu này theo thời điểm nội suy V.t (cùng mốc với đối thủ và số sát thương) nên hai máy giống nhau.
+// Vệt máu nằm cố định trên đường tên đã bay qua (giữ cả các đoạn trước khi đổi hướng), mỗi đoạn mờ dần theo tuổi trong G.HT_TRAIL ms.
+// Bảng sprite lấy từ ảnh tham chiếu (đã tách nền, thu về lưới pixel game, bỏ mảng tường xám): [x, rộng, cao] — 0 tên bay, 1 vòng phóng, 2 tia nổ va chạm, 3-4 tên tan, 5 vũng máu.
+const HTIMG = new Image();
+HTIMG.src = 'data:image/png;base64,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';
+const HTF = [[0, 20, 11], [21, 34, 31], [56, 40, 31], [97, 18, 8], [116, 16, 8], [133, 36, 12]];
+const HT_COLS = ['#ffd0d0', '#ff2a3a', '#b00814', '#5a030a'];
+const HT_SLICE = 50; // ms mỗi đoạn vệt; nhịp đổi hướng 500ms là bội số nên góc gãy luôn nằm đúng ranh giới đoạn
+let htDraw = [];
+const htSeen = new Map(); // mã tên -> { turns, ended }: để hạt / vòng sóng chỉ phát một lần
+// vị trí (đơn vị màn hình) của đầu tên tại thời điểm t trên đường bay
+function htAt(h, t) {
+  let k = h.s.length - 1; while (k > 0 && h.s[k][0] > t) k--;
+  const [tv, x, y, a] = h.s[k];
+  if (h.e && t >= h.e[0]) return { x: h.e[1] / 4, y: h.e[2] / 4, a, k };
+  const d = G.HT_SPEED * Math.max(0, t - tv) / 1000;
+  return { x: Math.max(G.HT_WALL, Math.min(G.W - G.HT_WALL, x + Math.cos(a) * d)) / 4,
+           y: Math.max(G.HT_WALL, Math.min(G.H - G.HT_WALL, y + Math.sin(a) * d)) / 4, a, k };
+}
+function htCollect(V, T) {
+  htDraw = []; const live = new Set();
+  const vt = Math.min(V.t, S.st + 100); // mất gói: không đoán quá xa
+  (S.ht || []).forEach(h => {
+    const t0 = h.s[0][0]; if (vt < t0) return;
+    live.add(h.id);
+    const ended = !!h.e && vt >= h.e[0], head = ended ? h.e[0] : vt, q = htAt(h, head);
+    let v = htSeen.get(h.id);
+    if (!v) { // thấy lần đầu: hiệu ứng phóng (vào xem muộn thì không phát lại)
+      htSeen.set(h.id, v = { turns: 0, ended: false });
+      if (vt - t0 < 250) { const x = h.s[0][1] / 4, y = h.s[0][2] / 4; rings.push({ x, y, t0: T, c: '#ff2a3a', r0: 2, r1: 14, life: 300 }); burst(x, y, 10, 45, HT_COLS, 300, 1); }
+    }
+    while (v.turns < q.k) { // vừa qua một nhịp đổi hướng
+      const [tv, x, y] = h.s[++v.turns];
+      if (vt - tv < 200) { rings.push({ x: x / 4, y: y / 4, t0: T, c: '#fff', r0: 1, r1: 9, life: 200 }, { x: x / 4, y: y / 4, t0: T, c: '#ff2a3a', r0: 3, r1: 13, life: 300 }); burst(x / 4, y / 4, 8, 45, HT_COLS, 280, 1); }
+    }
+    if (ended && !v.ended) { v.ended = true; if (vt - h.e[0] < 250) burst(q.x, q.y, h.e[3] === 'life' ? 8 : 16, h.e[3] === 'life' ? 25 : 65, HT_COLS, 380, 1); }
+    htDraw.push({ h, vt, head, ended, q });
+  });
+  htSeen.forEach((v, id) => { if (!live.has(id) && !(S.ht || []).some(h => h.id === id)) htSeen.delete(id); });
+}
+function htSpr(i, x, y, a, ax, ay, al, sc) {
+  const [sx, w, h] = HTF[i];
+  cx.save(); cx.translate(snapPx(x), snapPx(y)); cx.rotate(a); cx.scale(sc || 1, sc || 1); L.globalAlpha = Math.max(0, Math.min(1, al));
+  cx.drawImage(HTIMG, sx, 0, w, h, -ax, -ay, w, h); cx.restore(); L.globalAlpha = 1;
+}
+// lớp dưới nhân vật: vệt máu + dấu điểm đổi hướng + vòng phóng
+function drawHtTrail(T) {
+  htDraw.forEach(({ h, vt, head }) => {
+    const t0 = h.s[0][0], from = Math.max(t0, vt - G.HT_TRAIL);
+    for (let n = Math.floor((from - t0) / HT_SLICE); t0 + n * HT_SLICE < head; n++) {
+      const ta = Math.max(from, t0 + n * HT_SLICE), tb = Math.min(head, t0 + (n + 1) * HT_SLICE);
+      if (tb - ta < .5) continue;
+      const age = vt - tb, al = Math.max(0, 1 - age / G.HT_TRAIL); if (al <= .02) continue;
+      const A = htAt(h, ta + .01), B = htAt(h, tb - .01), c = Math.cos(A.a), s = Math.sin(A.a);
+      L.globalAlpha = al * .5; pline(A.x, A.y, B.x, B.y, '#5a030a', al > .55 ? 3 : 2);
+      L.globalAlpha = al * .85; pline(A.x, A.y, B.x, B.y, age < 160 ? '#e00c1e' : '#a00612', 1);
+      if (age < 110) { L.globalAlpha = al * .8; pline(A.x, A.y, B.x, B.y, '#ff8a8a', 1); }
+      // giọt máu: vị trí suy ra từ (mã tên, số đoạn) nên không nhấp nháy và giống nhau trên mọi máy; tản ra nhẹ khi cũ đi
+      for (let j = 0; j < 2; j++) {
+        const r = Math.abs(Math.sin(h.id * 12.9898 + n * 78.233 + j * 37.7) * 43758.5453) % 1, side = j ? 1 : -1, off = side * (1.5 + r * 3 + (1 - al) * 2);
+        L.globalAlpha = al * .8; px(A.x + (B.x - A.x) * r - s * off, A.y + (B.y - A.y) * r + c * off, r < .4 ? '#d40a1a' : '#7a040e', r > .6 ? 2 : 1, 1);
+      }
+    }
+    for (let k = 1; k < h.s.length; k++) { // dấu hình thoi tại mỗi điểm đổi hướng đã đi qua
+      const [tv, x, y] = h.s[k], al = 1 - (vt - tv) / G.HT_TRAIL; if (tv > head || al <= 0) continue;
+      const mx0 = Math.round(x / 4), my0 = Math.round(y / 4);
+      L.globalAlpha = al; px(mx0 - 2, my0, '#ff2a3a', 5, 1); px(mx0, my0 - 2, '#ff2a3a', 1, 5); px(mx0 - 1, my0 - 1, '#ff2a3a', 3, 3); px(mx0, my0, '#fff');
+    }
+    L.globalAlpha = 1;
+    const la = vt - t0;
+    if (la < 340 && HTIMG.naturalWidth) htSpr(1, h.s[0][1] / 4, h.s[0][2] / 4, 0, 17, 22, 1 - Math.pow(la / 340, 2), .6 + .4 * Math.min(1, la / 120));
+  });
+}
+// lớp trên nhân vật: đầu tên + hiệu ứng kết thúc
+function drawHtHead(T) {
+  htDraw.forEach(({ h, vt, ended, q }) => {
+    const c = Math.cos(q.a), s = Math.sin(q.a);
+    if (!ended) {
+      const grow = Math.min(1, .5 + (vt - h.s[0][0]) / 240), turned = q.k > 0 && vt - h.s[q.k][0] < 110; // vừa đổi hướng: lóe sáng
+      if (!HTIMG.naturalWidth) { pline(q.x - c * 10, q.y - s * 10, q.x, q.y, '#ff2a3a', 2); return; }
+      if (turned) ring(Math.round(q.x - c * 5), Math.round(q.y - s * 5), 8, '#ffb0b0', true, (T / 40) | 0);
+      L.globalAlpha = .35; L.fillStyle = '#3a0006'; discP(Math.round(q.x - c * 5), Math.round(q.y - s * 5), 6); L.fill(); L.globalAlpha = 1; // nền tối nhỏ để tên nổi trên sàn
+      htSpr(0, q.x, q.y, q.a, 19, 5.5, 1, grow * (turned ? 1.2 : 1));
+      return;
+    }
+    const t = vt - h.e[0], why = h.e[3];
+    if (!HTIMG.naturalWidth) return;
+    if (why === 'life') { // hết giờ: tên co lại rồi tan thành vài giọt
+      if (t < 120) htSpr(3, q.x, q.y, q.a, 17, 4, 1 - t / 300);
+      else if (t < 300) htSpr(4, q.x, q.y, q.a, 13, 4, 1 - (t - 120) / 180);
+    } else { // chạm tường / trúng người: tia nổ ngắn rồi vết máu mờ dần
+      if (t > 90 && t < 480) htSpr(5, q.x, q.y, 0, 18, 6, .75 * (1 - (t - 90) / 390), .75);
+      if (t < 200) htSpr(2, q.x, q.y, q.a, 37, 16, 1 - Math.pow(t / 200, 2), .6 + .3 * t / 200);
+    }
+  });
+}
+
 // ================= VẼ =================
 // Vẽ thẳng lên canvas đủ độ phân giải: 1 pixel art = ZOOM pixel màn hình (số nguyên, không méo).
 // Vị trí được làm tròn theo pixel màn hình (không theo pixel art) nên di chuyển mượt.
@@ -1238,6 +1339,7 @@ function frame(T) {
   });
   kkCollect(V, now, T);      // Khống Kiếm: phải chạy trước kaCollect để lấy vị trí cuối của thanh vừa rời đội hình
   kaCollect(V, now, T, pos); // Kiếm Ảnh: gom kiếm của hai bên theo vị trí hiển thị
+  htCollect(V, T);           // Huyết Tiễn
   // camera: bình thường bám vị trí mình; ngay sau mỗi lần dịch chuyển thì trôi mượt tới vị trí mới (tránh giật hình), xong thì bám lại như cũ
   const mtj = mp.tj | 0;
   if (camCur && mtj !== camTj) { camSm = { x: camCur.x, y: camCur.y }; camUntil = T + 450; }
@@ -1306,6 +1408,7 @@ function frame(T) {
   });
 
   drawTp(T, false); // bóng mờ + vệt của Lăng Ba Vi Bộ
+  drawHtTrail(T);   // Huyết Tiễn: vệt máu + vòng phóng (dưới nhân vật)
   drawKa(T, false); // Kiếm Ảnh: quầng xoáy + kiếm ở phía sau người
 
   // bóng mờ (afterimage) khi lướt
@@ -1379,6 +1482,7 @@ function frame(T) {
 
   drawKa(T, true);  // Kiếm Ảnh: kiếm ở phía trước người + kiếm đang tan biến
   drawKk(T);        // Khống Kiếm: kiếm đang phóng / đang bay / đang tan
+  drawHtHead(T);    // Huyết Tiễn: đầu tên + hiệu ứng kết thúc
   // nhát chém + va chạm của đánh thường (vẽ trên nhân vật để luôn nhìn rõ)
   drawSlash(T, pos); drawHits(T); drawTp(T, true);
   zs.forEach(z => { if (z.k === 'thunder') strikeBolt(z, T, Math.round(z.x / 4), Math.round(z.y / 4)); else if (z.k === 'qi' && pos[z.o]) strikeQi(z, pos[z.o], T); });
