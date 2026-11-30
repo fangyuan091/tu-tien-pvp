@@ -172,7 +172,7 @@ function on(m) {
     me = m.me; S = null; floats = []; parts = []; rings = []; disp = [{}, {}]; playing = true;
     resetSync(); releaseAll(); aim.x = me ? -1 : 1; aim.y = 0; fxClear();
     // hàng hiệu ứng trạng thái: phòng tập có nút Thoát ở trên nên dời xuống dưới nút
-    pve = !!m.pve; fxRow.style.top = pve ? '76px' : '40px'; chestPos = m.chest || G.CHEST; ground = mkGround(chestPos); windFx.clear(); slashFx.clear(); tpFx.clear(); kaView.clear(); kaGhost = []; kkView.clear(); kkGhost = []; htSeen.clear(); htDraw = []; camCur = camSm = null; camTj = 0; hitFx = []; boomDone.clear(); shake.amp = 0;
+    pve = !!m.pve; fxRow.style.top = pve ? '76px' : '40px'; chestPos = m.chest || G.CHEST; ground = mkGround(chestPos); windFx.clear(); slashFx.clear(); tpFx.clear(); kaView.clear(); kaGhost = []; kkView.clear(); kkGhost = []; htSeen.clear(); htDraw = []; ktReset(); camCur = camSm = null; camTj = 0; hitFx = []; boomDone.clear(); shake.amp = 0;
     $('lobby').classList.remove('on'); $('ui').classList.add('on');
     $('info').textContent = pve ? 'Phòng tập' : 'Phòng ' + m.code;
     $('exitBtn').style.display = pve ? 'block' : 'none';
@@ -193,7 +193,7 @@ let floatN = 0;
 let dashes = [], dashN = 0, dashLocalAt = -1e9; // lệnh lướt đã gửi: {id, t, dx, dy}; dùng để dự đoán vị trí ngay khi bấm
 const STEP_MS = 1000 / 60;
 let snaps = [], pendEv = [], clockOff = null, jitter = 0, lerpDelay = 70, viewTime = 0;
-function resetSync() { dashes = []; dashLocalAt = -1e9; hist = []; err = { x: 0, y: 0 }; snaps = []; pendEv = []; clockOff = null; jitter = 0; lerpDelay = 70; viewTime = 0; sent = { key: '', t: 0 }; }
+function resetSync() { dashes = []; dashLocalAt = -1e9; hist = []; err = { x: 0, y: 0 }; snaps = []; pendEv = []; clockOff = null; jitter = 0; lerpDelay = 70; viewTime = 0; sent = { key: '', t: 0 }; own = { stun: false, last: null, off: { x: 0, y: 0 } }; }
 
 // Gửi lệnh di chuyển + hướng ngắm: ngay khi thay đổi, và nhắc lại mỗi 50ms
 let sent = { key: '', t: 0 };
@@ -218,7 +218,7 @@ function predict(now) {
   const k = p.rs > 0 ? -1 : hist.findIndex(h => h.s === p.ack);
   if (k < 0) return { x, y };
   const end = Math.min(now, recvAt + 250); // mất gói quá lâu thì dừng, không chạy mãi
-  const t0 = hist[k].t + p.age + p.fz + (p.tl || 0) * STEP_MS, from = Math.max(t0, end - 600);
+  const t0 = hist[k].t + p.age + Math.max(p.fz, p.st || 0) + (p.tl || 0) * STEP_MS, from = Math.max(t0, end - 600);
   // các đoạn lướt chưa nằm trong vị trí server: đang chạy dở (còn dl bước) hoặc vừa bấm, server chưa xác nhận
   const win = [];
   dashes.forEach(d => {
@@ -252,6 +252,7 @@ function onSnapshot(m) {
   if (old) {
     const nw = predict(now);
     err.x += old.x - nw.x; err.y += old.y - nw.y; // sai lệch được bù dần, không giật
+    if (m.p[me].st > 0 || prev.p[me].st > 0) err.x = err.y = 0; // choáng / bị đẩy: vị trí lấy từ nội suy (ownPos), không bù sai lệch dự đoán
     if (Math.hypot(err.x, err.y) > 90 || (prev.p[me].rs > 0 && m.p[me].rs === 0) || (prev.p[me].tj | 0) !== (m.p[me].tj | 0)) err.x = err.y = 0; // hồi sinh: nhảy thẳng
   }
   // đồng hồ cho nội suy: lấy gói đến nhanh nhất làm mốc
@@ -262,6 +263,20 @@ function onSnapshot(m) {
   snaps.push(m); if (snaps.length > 40) snaps.shift();
   m.ev.forEach(e => pendEv.push({ e, st: m.st }));
   if (pendEv.length > 60) pendEv.splice(0, pendEv.length - 60);
+}
+
+// Vị trí hiển thị của chính mình: bình thường = dự đoán. Khi đang choáng thì server quyết định hoàn toàn (kể cả lúc bị đẩy lùi) nên vẽ bằng nội suy,
+// cùng mốc thời gian với vụ nổ; chỗ chuyển qua lại giữa hai cách được nối mượt bằng độ lệch tắt dần.
+let own = { stun: false, last: null, off: { x: 0, y: 0 } };
+function ownPos(V, now, mp, fade) {
+  const stun = mp.st > 0 && !(mp.rs > 0);
+  let b;
+  if (stun) b = lerpPos(V.a.p[me], V.b.p[me], V.k);
+  else { const q = predict(now); b = { x: q.x + err.x, y: q.y + err.y }; }
+  own.off.x *= fade; own.off.y *= fade;
+  if (stun !== own.stun && own.last) { own.off.x = own.last.x - b.x; own.off.y = own.last.y - b.y; if (Math.hypot(own.off.x, own.off.y) > 150) own.off.x = own.off.y = 0; }
+  own.stun = stun;
+  return own.last = { x: b.x + own.off.x, y: b.y + own.off.y };
 }
 
 // Trạng thái để vẽ đối thủ: trễ một chút so với server để luôn nội suy giữa 2 gói
@@ -437,10 +452,11 @@ const ICON = {
   dash: ['b..w...', '.b..w..', '..b..w.', '...b..w', '..b..w.', '.b..w..', 'b..w...'],
   langba: ['.wwwww.', '....wv.', '...wv..', '..wwv..', '.wv....', 'wv.....', 'wwwww..'],
   kiemanh: ['.....wv', '....wv.', '...wv..', 'V.wv...', '.Vv....', 'V.V....', 'V......'],
+  khithuan: ['..yyy..', '.y.w.y.', 'y..w..y', 'ywwwwwy', 'y..w..y', '.y.w.y.', '..yyy..'],
   huyettien: ['.......', '....r..', '....rr.', 'rrrrwwr', '....rr.', '....r..', '.......'],
   khongkiem: ['...v...', 'VVvwww.', '...v...', '.....v.', '.VVvwww', '.....v.', '.......']
 };
-const TINT = { thunder: '#2f3590', fireball: '#9a3a18', ice: '#2a6a9a', vitality: '#2a7a38', wind: '#4a7a9a', poison: '#6a3a8a', tamkhi: '#3a3470', dash: '#3a5f9f', langba: '#3a2f9a', kiemanh: '#2c2478', khongkiem: '#1f1a6a', huyettien: '#4a0710' };
+const TINT = { thunder: '#2f3590', fireball: '#9a3a18', ice: '#2a6a9a', vitality: '#2a7a38', wind: '#4a7a9a', poison: '#6a3a8a', tamkhi: '#3a3470', dash: '#3a5f9f', langba: '#3a2f9a', kiemanh: '#2c2478', khongkiem: '#1f1a6a', huyettien: '#4a0710', khithuan: '#6a5416' };
 function btnDisc(c, S, inset) { c.beginPath(); const r = S / 2 - inset; for (let y = 0; y < S; y++) { const dy = y + .5 - S / 2; if (Math.abs(dy) > r) continue; const hw = Math.sqrt(r * r - dy * dy); const x0 = Math.round(S / 2 - hw), x1 = Math.round(S / 2 + hw); c.rect(x0, y, x1 - x0, 1); } }
 function drawSkill(g, id, rows) {
   L = g; g.clearRect(0, 0, 14, 14);
@@ -521,7 +537,7 @@ const dashBtn = (() => {
   b.innerHTML = '<canvas width="14" height="14"></canvas><b class="ct"></b>';
   pressButton(b, now => {
     const mp = S && S.p[me];
-    if (!mp || mp.rs > 0 || mp.fz > 0) return null;
+    if (!mp || mp.rs > 0 || mp.fz > 0 || mp.st > 0) return null;
     let dx = mx, dy = my; const n = Math.hypot(dx, dy);
     if (n > .05) { dx /= n; dy /= n; } else { dx = aim.x; dy = aim.y; } // đang di chuyển: lướt theo hướng đi; đứng yên: theo hướng ngắm
     if (mp.mv) { // đã trang bị Thân Pháp: nút này thay hẳn Lướt (không gửi lệnh lướt); hồi chiêu và trạng thái lấy từ server
@@ -579,7 +595,7 @@ const TREE = [
     { id: 'kiem',    name: 'Kiếm Đạo',  col: '#c0c8d8', sk: ['kiemanh', 'khongkiem'] },
     { id: 'huyet',   name: 'Huyết',     col: '#b0202a', sk: ['huyettien'] },
     { id: 'bienhoa', name: 'Biến Hóa',  col: '#d070d0', sk: [] },
-    { id: 'khi',     name: 'Khí',       col: '#9ab8ff', sk: ['tamkhi'] }
+    { id: 'khi',     name: 'Khí',       col: '#9ab8ff', sk: ['tamkhi', 'khithuan'] }
   ] },
   // Thân Pháp: nhánh lớn ngang hàng Nguyên tố / Phi nguyên tố, KHÔNG nằm trong hệ nào. Chứa kỹ năng trực tiếp (sk, không có kids). Thêm thân pháp mới: điền id vào sk (đã khai báo ở SK của server).
   { id: 'tp', name: 'Thân Pháp', ic: 'than', col: '#58d6c0', sk: ['langba'] }
@@ -667,6 +683,8 @@ function renderChest() {
 const STATUS_ICON = {
   qi_drain: [['...r...', '...r...', '...r...', '...r...', '.rrYrr.', '..rrr..', '...r...'], PAL],            // mũi tên xuống: mất máu dần
   qi_power: [['...o...', '..ooo..', '.ooYoo.', '...o...', '...o...', '...o...', '...o...'], PAL],            // mũi tên lên: tăng sát thương
+  khi_thuan: [['wwwwwww', 'wyyyyyw', 'wyywyyw', 'wywwwyw', '.yywyy.', '..yyy..', '...y...'], PAL], // tấm khiên: Khí Thuẫn
+  stun: [['...Y...', '..YYY..', 'YYYwYYY', '.YYYYY.', '..YYY..', '.YY.YY.', '.Y...Y.'], PAL],            // ngôi sao: choáng
   _: [['..vvv..', '.v...v.', '.....v.', '...vv..', '...v...', '.......', '...v...'], PAL]                  // chưa có icon
 };
 const fxRow = $('fxRow'), fxEls = new Map();
@@ -766,7 +784,7 @@ const thunderSlot = k => !!S && !!S.p[me] && S.p[me].sk[k] === 'thunder';
 function thBind(b, k) {
   b.addEventListener('pointerdown', e => {
     if (!playing || !thunderSlot(k) || (e.pointerType === 'mouse' && e.button !== 0)) return;
-    const mp = S.p[me]; if (mp.rs > 0 || mp.fz > 0 || mp.cd[k] > 0) return; // đang chết / bị băng / hồi chiêu: không vào chế độ ngắm
+    const mp = S.p[me]; if (mp.rs > 0 || mp.fz > 0 || mp.st > 0 || mp.cd[k] > 0) return; // đang chết / bị băng / hồi chiêu: không vào chế độ ngắm
     thEnd();
     const r = b.getBoundingClientRect();
     Object.assign(TH, { on: true, id: e.pointerId, k, btn: b, cx: r.left + r.width / 2, cy: r.top + r.height / 2, ox: 0, oy: 0, valid: false, msg: '' });
@@ -786,7 +804,7 @@ function thBind(b, k) {
 // Chỉ báo ngắm: tầm tối đa quanh người chơi, đường nối và vùng sẽ bị sét đánh
 function drawTargeting(T, q, mp) {
   if (!TH.on) return;
-  if (mp.rs > 0 || mp.fz > 0 || mp.cd[TH.k] > 0 || mp.sk[TH.k] !== 'thunder') { thEnd(); return; }
+  if (mp.rs > 0 || mp.fz > 0 || mp.st > 0 || mp.cd[TH.k] > 0 || mp.sk[TH.k] !== 'thunder') { thEnd(); return; }
   const upc = 4 * (devicePixelRatio || 1) / ZOOM, valid = Math.hypot(TH.ox, TH.oy) >= TH_DEAD * uiScale();
   const t = thClamp(q.x, q.y, q.x + TH.ox * upc, q.y + TH.oy * upc);
   Object.assign(TH, { valid, tx: t.x, ty: t.y, qx: q.x, qy: q.y });
@@ -1269,6 +1287,98 @@ function drawHtHead(T) {
   });
 }
 
+// ================= KHÍ THUẪN: khiên khí, vụ nổ và dấu hiệu choáng =================
+// Khiên lấy từ danh sách hiệu ứng của từng người (p.fx có 'khi_thuan'); vụ nổ lấy từ S.kx = [[mã, người có khiên, x, y, thời điểm]].
+// Cả khiên lẫn vụ nổ của hai bên đều vẽ theo thời điểm nội suy V.t nên khiên biến mất đúng khung vụ nổ bắt đầu và khớp với lúc đối thủ bị đẩy.
+// Bảng 17 khung 40x40 tách từ ảnh tham chiếu (bỏ nền sáng): 0-4 tụ khiên, 5-9 khiên xoay lặp (làm trong phần giữa để thấy nhân vật), 10-12 khiên vỡ, 13-16 bùng sáng.
+const KTIMG = new Image(), KT_N = 40;
+KTIMG.src = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAqgAAAAoCAYAAAAylwitAAArzElEQVR42u19b2ws13Xfmaf4OWVd78LtB4Vg+yEt0szMIkXhNU0/q1vtSrApKlUIQbMw8iEkYhuFonahD1XLNC/cJUOhhAuhAIW6RV0B+wBbkXda+0lF6U2s7qpblWAYumiV2bsxAhURwhIPVZsMZXXiUC+8/bD3Xp65e+ff7iy5sucChJ7I/XPn/jn3d37nd84FyFrWspa1rGUta1nLWtaylrWsZS1rWcta1rKWtaxlLWtZy1rWspa1rGUta1nLWtaylrWsZS1raTZKavVsFLKWtaz92BtCSj1KqUep227NZB/ddos0i9bMjp/bbs3y+GUtndZxXEvMeQYgsjZNu/Ijak9Is2hR6lFKalY2y1n7kW+kWbT4z8xvTFKzKKm1rru/HcfloMqZdXDVcdzIseLA4apBsw/co5+ZBNGkJuZ51vYKaRYtsQ6p58za4SX6x8ZuFh06SmqtWQY02M7Myvrj8yqN40ycJdRtO2Kd/Qg5Q+iZrIy1jt4zGcL7sC50vIGZ4es4bn0GQWlLBWJYn52r3BQdxxVAIAjocwA9w2ylwxmsq+6nACrSnHEWddbGTbC70l6ZFYcuCOBTUmvNXHSB7VfuMM3C+EnAXvRxZsHppQNSn8W+zdL+HTk3PgSMY9S+wM5dWt+XFgBlZI0zVbyScA5nkezI2hhh6VkEVBIocAJB6hUdKii00lKwa3WVkQ7aUB3HtabJWnLwKc8rN9roeThYbU3bGw4L65Jm8SlKal/vOO5qx3F/teO4v0apd5+951rY3TBnreO4T84MkzL8uU+p51HqvUfd9lHEPFhXYF+skf657a+zuV2dQfB8n1Lve5TUVmeNbcXO20wxp8gRx/M9k2wjA094zmaRVY1aVyrGOm0GPGI8HRW4FWf1FMcURbCcuH2N6lMmM0rZg0ndswwAMjPgkQuWT/wwAyOYUwYi0N+nArQ7jmsJAxzATLGNLvqsAjdKwJiCsZEBB+qDNfIc1KMdx61zgIzfGxSuS4OlDno/ddsvUeq1Kak9HfH+V5Ssa8pMYZjBJs3iIx3H/RJ12y93HPefdRz3c6wfT5Bm8amAQ7w+lYjC8EC4T6n3LqXe29Rtf5tS75sdx32euu2XpXF6Tu4fD7dPUfvnULf9iugf9X6PktqXO45b6ThuBT3PY9cITP3jx/onvfYx0iw+ERJud6bezxlhw2VQr7K1UUzqVYdcfXYZnx1Du4YB9lQ10XHPpSiQPw3nMigiqJJ/4dfJv5fnXT5/MLidiCCK6QRFPVcW/pfYMvwjwsFXHBbpOC43enW5LzMkbHfkcZOBKSW1Ftc6yRshzWdhoM6R+yUbCsFGXvatHsdYseerT3BYOKqQBgehSmPNnqfjuEEsq6VkIcY8jFVjQUntOUo9Qqn3JnXbG0n3ks9gTWho8OcE9PUXKfW+Sal3Z1wGJ9XDZLgX3qVu+zXSLJYpqf0iJbWnwphJ0ix+ngHVqbEeXJfN/v0EpR6hbvs3SLP4UMT6+GVKas+o9MlTdM7fjbP+SLP4EO8fBqpIzlOfxNaFAbmgtT0NxyfItvhASAxNp4+VVryG77Vp993Xb2bPRqQcSC6RpE/jjH0cABwFwKYlycLfq/p8X2JjkGPitp3AtczInbQihpR6Tpxx4DkrgXb5mtjTa8da3Hhx8MGYPouBhrpIsEHM1DRAIv88qS8O6o81SwlSsrYKs3xYMymSa9j/TzVULh0UrD8tma3lhwaf27B+ycZqXIAlGzLOKHNAL4MHlKgi1gA+aKXwlxX30EmqqSLN4uOUeoeUeq9S6r00hrHflA5NJ5UwoAKAU1J7mlLvBUq9xkQylTFZsBGAQGqblHrvUFKrkGbxs6z/z1HqPROjLy9T6r3D2dSogynp4Yv2yOOciaSk9kSMfj1NqfcqddvPjziGKR4izHEcjh9ff3H6R2pFSr0XKfUOqdv+aooSCEdlI9JIIOMRp0kjCSJC5ddy1mPrZa9DnsPsMx9bnCTKnqc1oitHY6WS98ha5XH2C7e7kU6JgqXk5MKVaJz9Z3Bdfo3cfxyR42cPj9ZNKxky1EFif1PtrbQ1vOOA0GuVFXDULk8WZt3wxhDgAGU+TgoWMegUn8+8RSm8W2fg7/oz4tHCl0EzGqO66PMlSE2t78rvlRYz74sCdFlyeZMAT1MAw4kOILaGRsKqbJ4ViV2OzygP/98J0rbx9yj0hM4kIIs0i49R6r1BqfcNSr0XJjBQmz6QPyGTxdbfU9LvX6DU+yeUel++Lq8ZZ7+zeX+Rktr6mJ/1aeq2G5TUavxZRURlgsNPPoA6jvvwmHNao6S2TkntsTRLBXGQxT6vzdffGM/5Dfbet1WSjgmia3WVrvgqtYVh0YpxklKTANo0D34pOlXHAE+l/ednowSy6jIwlBMkp8FUBsknsExhmhn0KkDpy1fgIFaS0/kwDq/SIY3ZtEGgwDOSzlheG+gZrkSHHyTRSsuRHIs1RSH0Olr4dQksUg6uEOiauDyMD5Ri3Q3K0hdsKgJ81wVQOdBUhaPlZ5HBI3cGwhjgJJt2BNhLBhaHREMNpWJT+jz4lI235IBYYeWj8GulMW4hzxOz/C02RxN7now5bVLq3aHU26Gk9qkJDs/H0/DK+X5VrMsapd6vUOo9Sd12cVwDlYaziRyFZympNajbfmaC511l/32WA6NJ5pXrxScFp1If16nb/m5abCLae89S6r0RNxEq4HmfYSD1nbTAqU/CNLmcxppi9YD4ABU7tUPbkhqDxkmVMGeYO9g4PI3GvDUCwodnYwudkXWVJGDS/axiKn3yMDTOoqxixP5MS/IhMAj6PglLOEIKxc4afL4IkHhFCcwyqyy+ezSPoi5rkK8rlC/LSdJOeosChZZgqy4BoeULK+CNfnn4C93iJCH3EXCqCM1g0Ixfd11hfjmcgWqdWvJ4BP1ESSTiLIARcKpmuetJvGTZiIqDSHIa0hhD5hzVo+QOQToyHyhHEoCRzNcJACoLMX+DUm8nDVaS6TBbSWq5jhhUxaHDwOmXKfWWxwQen2Zj+oTcv6RyFBQpeI40i5WUWLsnWbLXS+IwHoMZx8a247hPpNS3Ssdxn6TUe5mS2nPYhk1SzaLjuE9Qt/38pNUXKPV22Po4pNR7N62SdT57PKFNSBOkYk07ZtASg7FLZi0VbTGuQKIKN8vhcpX9RsDURyQptaohGstxWVQfDhj9vpaIcknrP63IUdAlLnK9XRm7hNkzmTnlTvA0qtbI7CMaWyeOfOEq9KGqRLG0845uxNHX3Su+bgAA/xm2XOmyE/Mr8t9AvH5+hb/G1BdvGfriLSPpYPHX8vfyzxP/PuvZ7P8J+42B334dYmDqtlsw2GjIi3dwdMD/S5J+Dw7liBec7o+8RtU3ffEW/zEgVzL5uOlrvTrou1b3Ynsks1/+HH3xFp5zeTMYkCtZvnVxut8fV9qBEw7uFV8HACCVQt6WtUO+xp9L7tj6sX2v+Dp0++cNyJVMyJWs8o1NA073iW+tDDYaYxqTZwZ3b/9LALgHAKeaNve1FJbYu5ArPcnHjT97WFO9xlg/ln/3+wDwR5o21x6nU5VC/nc6jvtZffHWnwHAz3KjyL470RwP7t62NWNva3B08JaxftxJY19WCvlvVQr5fzu4e7tVvrFJK4X8lqbNFRIbzfkVC856ffaZr6XUt06lkP8WAPxfmF/5OwCgT6JFBADC5vfPAOCMffbYTdPmbkOu9FE4630LAN6l1Ls/7meVFw7rkCtZ3f55FQAszdjb6l5sA5zu2xP10dizISXpFesbAADR8stVdI4ks/e5kqWv9VpafrmqGXtboTYqRkKQsX5sa9pcAeZXTIkMIAAA3ZMlu9s/b3T7542O47YGRwcE9N2GxOQa3ZMlGwBMvj8fPH6USGcjwGCjoeWXCwo7kfhc0hdv+W3o0NYaqvFifxPnEJe2AQDhwJaP5UTrJb9c1RdvGfxcZPPch1zJ0ld3LJhf8WEZ7kBVCnmb21NRHouv3cFGQ9PmNAAgHce12OuMJEAVlXUcqdZCmkVLM/a2tPyybLf6AGAKiQKp1X3nbZCUjzHoSec4Su7Exwex3KZYBymB4xtRL9AXb0H5xiZwANM9WbLhrNeHs55dNm+2yguHlgIcmJKxT1y4VwGODN9n44lB/y7f2ITyjc3rz1TLlazB0QHhC/3B40cBg9RxFgt6j8E3wuDowNbXeq0YfTRG5iZXsuCsB93+uV0p5LfwwtOMPZs5Jpefp+9aQWCQAQENbybN2Nti4NLvXMTwHqVFbmHwhfsaAjBMDLjZPGxx0AHzKyZbl4RvunENYvdim+irOz8HAP8bznrfm9AIfJElt/wxAPyJvrozrjdqwWCjiuavSKn3RS2//NvjglM0/v9VM/Z+C3Kln4L5FQv9vsqZhjh7iK/ne8XXz1Pen0UAOIf5lc8p7Ee8drpvw+m+rSrDNHEbbBDIlT4B8ysLcNazxZpMBqAFWKsU8r+l5Ze/kkbXNG3unwPAX+LrD0tjkmjIkX0wAKDP7JWZFsBMY5lgOyocpvxyVcXU6qs7PvZXANrR7GlLZaNwrWvN2NsKsv9Yt6vll6uaNqeBvlun1KPlhUNux4S9Lt/Y7Asboe/i85SfPVUAIJTUWvparwW5ErA1Z2vanDauzTPWj20Osvj3a8aePTg6IJKjb8b6QH23BbmSBfpuSzgMCTGDLPFCTs0WPiO1/HIBAWVLPreFppNFOmF+BQZ3b9tsf2iasbdF3XarfGPTqBTyNltDJC6RgJwQjZ9DuL8h2MDkxI/0+z5fi/par66v7lj66o5Fqefoi7cMLb9c5bZ5EryjaXManO7bMgjXV3f82GB+xRfax7Y+FYCqWgAY9HVPlojwjLAn5Ef6RLCXp/t9PKiMSQ0MQSvAqR/sqr1cQ4DlKwKnQclE/IDWF28ZXA9rrB/b+CdoIYYdpHzjVAr5rfKNTYMZh3pYOIQ0ixYfv+7FtsHYbn5Q2t2TJRICRLYQYDSijAVpFq1u/7zBvGJ+qBncSMQJ71FSqzOjaSA2JrISBCW1ljgwhge+gcEpOmCJxPoa3PjEPnyl5JcHjx/9AHKlvwEAf6zll39n4qiGvvt3AeAMAN7D+yZJePTB40dtDAb01R0DAG5Q6pVg8rDZc9Rt/yvWP3tkDwQw2SHM7gdp7lFj/fhYX+v9IwB4XxjXhAexZuxtsfd8kLoRmV/5fwBwBrnST3EgnBjjJlizY7BOvy7WH7O1sZxCbodO9+1u/7zKSIwGBqozAk45kDAxqMBrkke6JDbQn0TK9yZyBGF+RVy+gSqIOABgIuYtnH02bzYwW6Vpc4Vu/9yG0/0+/n2lkB+uUXy2ru7UKfUcfF5XCnm7e7Hdh8FGFQYbNpzu97snS/akYWlj/dge3ClV4XTf5vIufXWnHsRCh5E5GDsErW3SLFr6Wq+lImSkPW7qa70Wli5o2pymr+5c1ocNcwq5082jhKf7tr54yxgcHRA+Zlp+udq92CYdx62XFw7rDx4/Ghucygyvll+usr6NJEEZ68f2yPmr7zao23ZgfsWEwUYDznqEgfsGAJhsPI3BndJWGiw03hf8TPHhjeH6M6X5NCYFp0qAGsK8cbBglhcOjW7/POxLTTjdH3ZURvtDj8EaMQDh3pIxEtZXhXeHoNmEKwCnMo3tC2XnSibfAOWFQ7N7sQ1YNI6fDQNWvvgCD6WjA6Kv7tSZV2ciOQVgJkvRX0PFfA6ODuzywmE8GYS+2xjcKfm8MH2t18IMn7F+LFhK5qUS32erwj2KZ4RL6UYfBhsNON3vj4yTFCoZHB3YPvYLgFDqUW40+AErPPNLozjpevlAX+v9QwD4AZz1/iiFZfYeAPwAAN6Hs963AQDrE40wkI5ZLjxWpFlcYqzYe5o210uhj38IudInAMCTDaC+umPBYMNOCBbehPR0Ubeo27YA4H0tv7w8aVjLWD/+TuqG5HT/TwHgfQDwAEDXjL2tpGBh0ueKAJkPi/7lSk9iDWOcaEL3YptUCvkhG5mATRsnIWZCvVs/anxH9J36bkNf67VIs2hxWzU4OgABeHIlE/TdFiclBkcHpHuytBWXrawU8raQHuRKQjdfNm8a3YttMrhTqmr55SrOsVBEtkzGYonrOSuF/Nbg6ACE1AIB80mAqrF+bGvGno3sqjnCSnL2TWKcR9owMqsMEWPWMQzk8793++fV7smSfa/4utD08o9hTHLoWtTXei043beZo8ojPVAp5AVzXDZvtsrmzQbkSiOAeCyH83SfjDC4brsF+m5jBBfwcdZ3GyPjPaZsQ6m1VZAibN0QFhUYAmUZ8OdKJqUeTRy5kgFqGHPJbcDg6IAMjg4I8soIAJg8VBAAaCwESE0BqIZsqo01kTKjGgQCg0CzzwAOv9dEYNZIQ3StAKcG1raMMKBsA3RPluyyedMCfdfiRitAvzPU5571+nxc+AJD4zQce/+i5EDVDNKeqlhwpO1UaoJFMhffIAB9fXWnDoONKmIqbciVLL4x+Wcw7RMAgCF5lZFgUABeNn/di22iGXtbsm6LH2acQWb/NQTIZ+PjM+T8EO2fN1jfTTjr+aQMYUkYzPmQve2/Bme9HgD8KQBMlFjCmsc+64fdk6Xvdy+2MWNLwjZ8eeEwaHz/HHKlj7HPnrzlSj8NAD+Esx5RsiEBkp6rKOZcKeQPAOCczUkagPeRlDPHPwkApwDwQwD4Icyv/EKS0OA06yIjluSNbv/8N7v982cB4H9UCvmtSiGP2dBIHTQuPVheODSZ/rEfISczoti3gMsmrHGSO1gkyopi0sNIAwFmZMAzZLlazGlP6rDZIyDsrEfK5s06t1UC7HLWLEjnidj5e8XXjY7j1vl8pp0sM7h7W4kHuv3zKqUelZlSRZ997PUkdoKDqEohb98rvj5kE/PL1cHd21uRkho+l/MrFo7A+MZsyFyOgLIgdjdS0jZ8Xx8GG1UkAbFUYD/Q2WLSy0lZUy2/XBDzyJwk34UGpFYfHB3A4E5pC856nOwhQcTWJPP4E1H6U75Y+MB3++cN6SCMQsiG3HkGOCzN2LNRCNpQPWQASCWBYOes14f5FYDT/RHvq+O8XgfYiw1IOUAMY5XvFV+HB48fvRwrycCWFw4tOAMY3L29FcUc6qs73KgYUhKVEWe8eRgCj9ng6ECM4eDogOj66HOUFw7rWuG4wI0XddstxcYwB3dvV9E6qJZv7PPEKLEx6eJGo3sBJIhtQSH8wHAPA4LDQyQ/x0JRmwSHeZTGbQiYhPAeOUrmUAe224DBRrV7IUlDzJtGx3GHSVjzKxaAWifHwLOJnmUVTvffBn33M3DW+y8A8BdSsPd/wkT8H6sU8l/z3aCUKxlDFjqZAdJXd56As97bkCt9kELm8zIMNvrdi+0BwNL7AQxhP/oKvmUOZCqVQj6VBClkYF/tOG5R/mzqtltB2rYQvRRNuW/fo2775wHgPgD8AZOGAN97EB3+rQPAVeg4LwCAwlnvz33ypaj9KyVP6Gu9hnCy9ZsW32fy83JGUl8d2k+UfBIUxvU7tBBf2yp9bp+SWksz9qpJnKk4QGRcGYawv4ONBsyvcEbS7PbPq1zzyGyVGclI+oD9pqkChnHBqjIvZH7FBDg0KPUCx6N8Y9MA2JX7BiPO/jA8Dfpar0XXWL/X0LMwRjPJPJNm0dIXDk0wexZd7VlM1mXGZNeJvngLKLlVR+eqEeqwjKEnHxwdEH2+Nzx7ciWTEqii3J1+rCgfJwtO9/siworscGKJE7OTpFm0OHPccVwL5g+H571+maCuaXOFwEokQ8LNIs1L3TJLtrbj6NF/ImLghosQTcjQiy5BOQcAUIrDtpg+pmV+xaTuisMmoqEZe1ukCZa+eItgQAzB4TEAfdcI+T6AwUbfN/lsgHTzZoOSmnLCOo5rlRcO61xAPWRHYUQ/IQNmnPykL97y6Wm6F9tmOXfT6vbP7fJwM1ukeVsOIVnU3WlBrmR0++d2OQdW92LbLK8emtSFOg9XI82kyQCMGeUUoLEkgeGt4ef0SbNo3cMAQ5ZLDDYaxvqxTRc37OHGWVIuxuG47vlq9lUKeVswH0MAuJUwI9jqnmz3y4ubQ+dmdcjcSl761oPHt0Ff61kw2GDrSgKzZ73+4OgAKuv5rY7jtso5YazN8o1NAwNjiKcl/Kdwuv9vfFKLyZNU3qRu++cHd0qvUlL7UvcC/g86rM24jIbv0MmV5jVt7tfHLS0ltfc1Y+/NjrNdrBTyxwxAf0R8XzwP3oDpt08BwPdl2xGmibqUzizjv/80AKQKoCFX+ivos3+Ws3lhQMmXYIXqvlYK+buQ/uUin0H5Bt/2SYr03Ubc/SvA43BNVDvOtgUAxtBJOeTOisFZvu7FNui5m5b4O6kFZu37Qo8J9iwltVb3YrsvwPH8itk9WeqriAsWPm+MO476Wq9OFzeMwdEBiRtuHdrNQyz36l/KxcDqOK4AXpHPzfJDqLuCE4stSncbwok/3e9H7dcAwiLBQOxacSuuhJ7rACYlUI8aT2z/9MVbl+OU7DtNEUY/69n6IpgwvxIH3JIo3aVUlcj0VRIYEmzWGONtjIw1rk5Adxtsvu0kiYrD58hfkm3y8zOGNWoN6jpYdLXHpCAM+wyTKS8jq+zc9p2HYfSrikFlG8aXCRkwaX0ETA1cIuPB40d9HujgTqmKWD4Vg3qZgT5kR/kkmgqQZEsMDkEsohV2AFBSs0Dfbak0Lr5SGuiA5UynAK76bl0FJIaM42awwfWHrkyeBR/gtaqffaj3wqVEMEgdCq75Yhps2N2Lbbts3mzBYKMRtOnZ4WTB6b4N8ysWB/CUepSFyQ0YbChBCQ5HssVtAUBf0+YK8rgK72qt14LBRgMzn+KQQ+wXmg+LH24PHj9q64u3DCkhy4DTfbt7sW3KmYwdx7XK5s2Wb+3kSlaQxklkJ6O+dBz3kbJ585fgrPctyJXONG3ujZRAwqcA4OMAsFQp5J/HdRvDNFgqlpCS2irMr1DIlS40be4/pAhkHgGAHAA8gEuyRIEsSj0aJ1lkwr6tAsAPKoX8f0paZ5PvUVZX9C9XCvmvQbph/i9CrlQCAAPOeje0/PIn47C78thRt/317snSfwaA/14p5H93GuNXXjj8CgB8FJENtmJ9KeecRVEIKz9mM8nPljL5ZRg9skYc3vxyIYhN9TmgisMtTKtdKeS3gj5XSjANZMw0bU4TIPZsxGkWdg5JCuKC1PolGeSz77aQz6jD5aZ8Fg7u3rZZoo3F7LgfxAzBr2DfkjJtqLxQn53Po3hgGM2Sf99X9LfPnZUkoD7R1aFBZ2cAflGs9RGnZVJbhhhPAAB7cHQAsaUCfP54ohJPguYRxdP9fppjqRyD0bWvJq949QQ5uRmtR3ks45SZMlh9M/6AJtMYktA6o0MQa7BB94WrmfaxH4cSH2FUeeg+CBQHeBbsc+yoGnuDO6VqgsLZchjeQOBdTF63f96oFPJ2GDsssobnV8zB0YES8DFB+hac7oeVpvGB08CFOb8y1IeyUHjQ63g9Ns6g8HIpMNiowul+XwVOuUEu39g0yubNVvnGpiEWsJRAg7+X60lZwpdvfocsh/99bDyqANAvLxz6E+lY5Qgtv1xg/bMjmTwGoONknbKLK54qLxz+AwD4SciVFtICpwzQPwQAPwMADyTST3OJhH8O70Ku9LcBYC5lHPjASO3NsOiGquIFqT3NkrggZS3qXQxO4xaJx3uUPds7kC44vQW50l8FgJ9kPx/pOG69e7KUrB7hsAbiF8oLh3+Tr5G0x698Y/NnIFf6W9jeKsPWTF8fVAUkyu4a68f2SNkm9m9KPae8cMhv+nGCNLhx60rjfmHAqLoNSthbuRTYWc+GwYYttK+sriZK7LSxE45rasbtX6WQ3xIVUfxMpAGn+/3BnVJVSjwyw5K9eCKTZuxVYbDR4O/X8ssFnkk+jnaRnVtV/l9VJKl7stRXaD9NJUuq71ppAyp+tornG+pHoz7flNe6IGsYqRaVsJWof3xuAAxRHWFIOPVjsOSWqEefK5mDu7e3NG2uwOc07YTKkXUSBk6H+6GKtdD8Agkm67H5flKN5Y2wznNj3b3YNroX23a3f171bRoGFkXSCV6AvHyKvmvwxCgGMggLi5vMw9sKAqOKvvVDk22GHkMgiIxTOcBYP7bhrDdSgoPX82SfIbI3+e+7F9vQvdgmiv4K9jjmQjHw6+TSVGjT2wGAmYSCU14SJVcyKanVuydLkV5zx3Hrg7u3bR8dz0pwqN7LjbH4G6owwA8SJXPPjZvkfLA1R4IOJw7a9bVenWdBAoDZvdg2VckbfrnKSIF+M0RegqUqVqWQ/3eQK/0cAHys2z//gzSNQPdk6XcB4A8rhfy2L3QTYVg1bU5Tet9nvf8JAB8f92rTIICquFjBjBv+ZM/1CxAhNZqABXwRyW1AYRuUUaOO44pb8iqF/G+n3K15GFZU+BhzGH6/bN5sCAcrrgZwyGA8AAAfrRTyhymD6OfQ3DyA92OgDQtgGVHdTjtMYyuch7NeX9PmNFaTtKBpc4XuydIWK05vi9tz3LYj1vlZrz/pIRzG+ovkmssM6SoDZcO6n9xuDaN3W5OW02IJZq2yedPiBfmZ3eY1nK1hToVrDe7etkeqZvDkZeSsYgA+DdCC5tBUlc1iyV0kMqwOYIYkRyfph/+2JXbL1+Du7a1IZ0YaT1EFQN9twOm+PbhTquqrO7FuN4yb8CiuBR1NKopbR7bBIxwwhcpF+AYuSmr1JN+jGXs+EovVZd0SJNMlOIfAMlNBC5Zl7xMpA5x0T5age7Hd94FVzuwNdRRm92KbdPvnW+zffIEa3LBw+jxMe8r6RSTQ11eF9pnHY6MFOBLiTiAQNoKE5Byk8gxNftMRGwdshM3uyZKdpD6rigYPZAskr35wdAD8R8U2ijpmDJDxygxRJWT4Yor0pEavPXV8gJP1N1BWgg0DB42XG8EI0y6yvphYu8VD+lgPC+hqOm78scGSS2kFHmKXNRD/NQw2/v0UgMxHKoX8d9B4mVEJSCOhR3/7iwDwCeCConRYtu/wMOkY5URMJhP5X/pa7+9D+iXhyuWFwzk871HSA3YZRats3hQXO6ReqD9X+usAkIez3n8DgI9HRIQiE0a7J0vf7ThuOWXn6PukWSwDwCd9NiaofBhzese9hpSSWl3LL1c5kSHbapSRvcXLV/mSToclbZwklwkkrRTAiQsZ3LB+miKJcX4leR1QVRa/sVeFsx5newnouy0468Hg7u0tLnsQbNvleSBsOy/yz2t/wvwKsOvArWlUgojSqbJyTGFM2yXBpe+2xr02tuO4Fg7LU1Kz+AUMPmDO+iLs/eV50x8cHdiaNqcNE6RYHwYbItp4r/g6SFHkseeZn70MExk818NYP7ZZ+abgSkn+87/PatyCKEUJqdSUtvF6Ekw7jhgERXOHJSLtiau2qD4g6n547qXwAeZ1u3A4Dd0FbI3cyctKE/FyRmGlrsRd6uxmB178GH+e6rrPqOLucXRAYeOCNwW7E9sSd7z77+xtTcMgUFKz5OeP+9wiVI/uRI+jzwurjybuPud3LUt3MAf1z3ctG34PuxkE33kc55lU9wHzuWH9c8RcsefGNQNj1Yhjr6WktklJ7fMwxaa6KzrWXc7+e62/QN32L02tj2jsY4WoL3/uU7f9LzqO+9mUa3k+Q6n3VtJSROI2Gvb6juO+QprFz6c0Rr9CqfcCddsvsv7dR+upFTu8j/ZHx3FfSZl1/hxbK69R6t337fkQG+Hbs2MejklttWwPJgFeYh4Uof6wW4wEO8f2qDirElyqEdon9sPtKj9rRvoRsO9Ud7XLDntiOyQzlHzvk1qL/Vhs3YycAYE/pNbCtT/j3i8/znpCc13HtXd9V4gi6YdgDpnN7zguL700EeDHc4rOTbGWlP3g44z2GsZTqjN1KucROitV2I6vg6mWFwwEp+w6MXTIYwApvB9mQMUkSgvWSQKoJJBq+SZMutps0sGIou5Vn40Xqg9oMZAO6Ycv6+gwrY8zt7JBjTMHaJMEb37sQCCgGjTX+Pey0eI12OIYAXTVHVWyuv454eupjtdwApAg9HDUbb9ESe1LKe+9J1RrKfHdyejApW67RkmtMoXC7vUkffQZtBhOQcJ98Wnqtp+nbvtN/tlJbQHeV8gRr0wITr9MqbdD3fZXSLNYodR7dyzHw394t1I+eL5ASa1G3fbLfPzC9pSc7CDb9khHNyWWJ6U1LArbx3kGFSjmDi+lnjMumyyFfB1MAnHpSQCAqctON7o/3ZHsqiWfWbHvjkf7VXVu4H/HBqcBY83HYBywHwJOfWNHqeeIdX6JV+rifMDnGBpjPg9pkk++75NtN7rGVaWpl52PuNfDjoMZgsgQhbNRDwO2UwGp8pfwifRd7Tb84Yd/Xdq8VAVY4g6gry8xjWdi/U8KgyiMcNoTomAtJgG5WKMUZw5iHVYqz5l5q5EsuWxML5l4K473rzq4sUHhni//rnE27oiEYdj/x0mz+HBKe+5xfG1ukgNzxIlBa7DjuA9Tt/3MdbKnysMrpT3ScdxPUbfdoG77u/wg5szE2ID78tB6fMIx2qHUu0PddoNS751JWCLZ7qXhAFO3/QVKvTuUem9Q6n1XBqdRgGvEuQw4yLDtngVgGhT1irt+A+0QA1aTAPGg9/EokJxwghzmlmADFZGsaZ5JytuIMLPGbBlj2Opx9wDHFBOCKwdH1wRpgS5zkUmvEXYQAcE0pRK+SIVq7/BxY2cWP4MkB6uVBnMfN3oQFkUJPaOvcu/L4Qw51By4aCMAS2yQyhZQas+SNthN8fNUh9SkhxNeRLHC/AGMtYKNaMlyjiiAqtqo3FPERiXsmWVjh0P7DLA5aTk1koF4ipJaLeL1D0XVIiXN4mOU1DajGOGYB28dsQb3KanVSLP4MGkWPx0xx39vHEYvyT6WmWH+zJwFDb0oIPgzH6bUe5tS7z6WiCQ92KRIAWdQn4p1iYGipBSl3guUet9g4I/3zxmHFZf3P9oXmx3HfazjuA+H9S+gj8+J/rntF6nbfkWW6SRmdxUMX1r7Ls2IlAAufkDlhIBDywe4kPM8wlr6r4x0Jj1bZWAkACnaf0Jeh+RlASH1+hTZ6LpMMPgAO3smERGdMmiWbI2DWVLZaUJyhXoQ2E47VC2IhBDHDq8pBlBHpDSI5W4BXG30QXVV8VX3IzIcFtfrTEMjOtKHCQcDL+IpZTemqsEah1ELC8/FBalx+ogdh6DwT9hn4w2Lr1jDLEGcZ5GZU8w6SIenlZIhfIq67a9OaKw202LI2XM76PPeotR7h5Lal6jb/sdx9IhxD6Jx2AQ5xI1Bash71kP686wAp5OzVz45C7NVTyXpGyW1z1HqvUSp9yql3qGvfynYGtmeRo0fJbXPKPr8G6h/XxXgFM1tIrskAT3VWpnE5qcNrKJY35Gw9eV51+J3kWPAjHMRRJh4Aqc4znuEIzpkAVuSo+C7V13KjbCmGdnjxAKfsyAAJTtbU+vP5XNzhq81IllQrFFeVSGtfRvRvxGnRzqfWyO1uWPohKeaHyE5omH9ux6QGld3hjynKTG5zqyB0zhefxIQh8I61jTKSWAwGDhWAX/3baoxDY5PLiKx48xrbMnfHzQWclhfaOUkQJ7memRggetHy6RZfAj9rUhJ7Qnqtp+h1PumrDnFQJk/Z1pMhrR+3qTUe42S2i+n/dnjGuhJAQh12y+lzRIhu+AkdSKp236BUu8/Uuq9Sd32a5TUnpsE+MVxyBK+b0n0j3qEktpLvH++0OYYY+g7zOUDlJEJcewXyl0QGsBpylOSSJzk6BXX3adFVsiAI6xvqigYZ04R2yo0rGk4v5F2AT2nfC6oxiDNSGhEUqEV9H1SIlJdwXI6acskZO0m1hOrbKJMpqikeVfFpMrEz7SwHVyVzmdWwHLQApn24MrJV6IqQQJjMc1xDMjMT5x8lqbXJI8NBp1x9cQSw1CXqw6kCe7R3G5SUntOel2F/fcR9LqXZOYrzYM4TOvIQPGLlNSeln7/CGkWP5c0m3dS51IqA7aZ4BlfUYBTK0093UjNQsX8otd/k1Lv91g4/13qtt/y1ROcYng1St9JmsUKaRYfkftHSU0kc46reQ5h0pxxpUc4i3rq4d+Q75EqxzhXKqEL61fIuMh2U3V2pM1wRSU1xe3vtKK7OCInkxM8ahJGdmGtaopz64wbHQ6TMU0b04ybvPtj32KWTKpfpWg8pDSJo9os19WiSo5F9XWaYaORUFtESRuhx1K8bpJyOEmAORuzpyip/Rql3nvUbR9Rt/116rbfkjd2WpKXQFYrQETPpAnfo277DqXee5R6Hg6Vj2i0pgSwVA4Dc+I2SbP4ZOgenvJe5uy9KukHXylLSe1XfeM3Bvs6btJekAa547ibbP0dUVK7I8+vIuu7lWLihzMuAXAVesnYDmcMJnOqQCAgoTOsP7HZ/pTGN07yW+TfU9q/KpCJQbqqH1wiEeccE8X7px15DtKl4vyHkD1yFQA1Q5wpJnNddTZjLICs0KCwDGTr2sZKSnCaFcdDtRFxVj3XhakO36Sa6TQSz1RlOGbaubtiDZNq7QWxPRwoi5qBirrK1+H8hmX7XmXoi9mMlqI+6Oh4SX1Mq3ZnknBg3FrDs2p3rnhfOrjW+CSStmkny0wCUNOq8BBFoAQB1KTPNe19HdcpuhbHacbWX9amm2TWmnb4b8zkM2dW2F0V0ziiA1OAKzlb9KqeRQb6HxpH7pqYotiZrrO4T64oQzqug6QsKB8QkrvquY7QU9anUTf6R+Ks8DvhH0r26kOpUcxa1rKWtWl69tdpGGcN4H+onbkZ0zuNlPaZsf6pLg/J1uKHdv234hS4z1rWspa1rGUta1nLWtau9sarLDkla1nLWtaylrWsZS1rsyoLy0Yja1nLWtaylrWsZS1rWcta1rKWtaxlLWtZy1rWspa1H8f2/wHhz+Td/crvcwAAAABJRU5ErkJggg==';
+const KT_COLS = ['#fffff6', '#fff0b8', '#ffd66e', '#d6a034'];
+const ktShield = [null, null];   // mỗi người: { seen } khi khiên đang hiện
+let ktFade = [];                 // khiên hết giờ: tan nhẹ (không nổ)
+const ktSeen = new Set();        // vụ nổ đã phát hạt / rung (mỗi mã đúng một lần)
+let ktBlasts = [];
+function ktReset() { ktShield[0] = ktShield[1] = null; ktFade = []; ktSeen.clear(); ktBlasts = []; }
+function ktSpr(i, x, y, size, al, rot) {
+  cx.save(); cx.translate(snapPx(x), snapPx(y)); if (rot) cx.rotate(rot); L.globalAlpha = Math.max(0, Math.min(1, al));
+  cx.drawImage(KTIMG, i * KT_N, 0, KT_N, KT_N, -size / 2, -size / 2, size, size); cx.restore(); L.globalAlpha = 1;
+}
+function ktCollect(V, T) {
+  ktBlasts = (S.kx || []).filter(b => V.t >= b[4]);
+  ktBlasts.forEach(([id, o, x, y, t]) => {
+    if (ktSeen.has(id)) return; ktSeen.add(id);
+    if (V.t - t > 250) return; // vào xem muộn: không phát lại
+    const bx = x / 4, by = y / 4 - 3, R1 = G.KT_R / 4;
+    burst(bx, by, 40, 150, KT_COLS, 450, 2); burst(bx, by, 24, 90, KT_COLS, 600, 1);
+    rings.push({ x: bx, y: by + 3, t0: T, c: '#fffff6', r0: 8, r1: R1, life: 300 }, { x: bx, y: by + 3, t0: T, c: '#ffd66e', r0: 6, r1: R1 - 2, life: 420 }, { x: bx, y: by + 3, t0: T, c: '#d6a034', r0: 4, r1: R1 - 5, life: 520 });
+    addShake(T, 3, 300);
+  });
+}
+// lớp dưới nhân vật: vùng sáng đúng bán kính vụ nổ, loé rồi tắt nhanh (chỉ là hình ảnh, không gây gì thêm)
+function drawKtGround(V) {
+  ktBlasts.forEach(([, , x, y, t]) => {
+    const a = (V.t - t) / 380; if (a >= 1) return;
+    const r = Math.round(G.KT_R / 4 * Math.min(1, .25 + a * 2.6)), bx = Math.round(x / 4), by = Math.round(y / 4);
+    L.globalAlpha = .34 * (1 - a); L.fillStyle = '#fff0b8'; discP(bx, by, r); L.fill();
+    L.globalAlpha = 1 - a; ring(bx, by, r, '#fffff6'); ring(bx, by, r - 1, '#ffd66e'); ring(bx, by, r + 1, '#7a5610'); L.globalAlpha = 1;
+  });
+}
+function drawKtShields(V, T, pos) {
+  [0, 1].forEach(i => {
+    const src = V.a.p[i], e = (src.fx || []).find(f => f[0] === 'khi_thuan');
+    // gói V.a cũ hơn vụ nổ đã diễn ra thì khiên trong đó đã vỡ rồi
+    const broken = ktBlasts.some(b => b[1] === i && V.a.st <= b[4]);
+    const rem = e ? e[1] - Math.max(0, V.t - V.a.st) : 0;
+    const x = pos[i].x / 4, y = pos[i].y / 4 - 5;
+    if (!e || rem <= 0 || broken || src.rs > 0) {
+      if (ktShield[i] && !ktBlasts.some(b => b[1] === i && V.t - b[4] < 600) && !(src.rs > 0)) ktFade.push({ i, t0: T }); // hết giờ
+      ktShield[i] = null; return;
+    }
+    ktShield[i] = { rem };
+    const age = e[2] - rem;
+    const blink = rem < 3000 && ((T / 140 | 0) & 1) ? .45 : 1; // sắp hết giờ: nhấp nháy
+    const ready = KTIMG.complete && KTIMG.naturalWidth;
+    // quầng viền mảnh + 3 đốm khí bay quanh (chuyển động liên tục)
+    L.globalAlpha = .55 * blink; ring(Math.round(x), Math.round(y), 19, '#7a5610', true, (T / 160) | 0); L.globalAlpha = 1;
+    if (!ready) { L.globalAlpha = blink; ring(Math.round(x), Math.round(y), 18, '#fff0b8'); L.globalAlpha = 1; }
+    else if (age < 450) ktSpr(Math.min(4, age / 90 | 0), x, y, 42, 1);
+    else {
+      const f = 5 + ((T / 130 | 0) % 5), pulse = 1 + Math.sin(T / 260) * .03;
+      ktSpr(f, x, y, 42 * pulse, .92 * blink);
+      ktSpr(5 + ((T / 190 | 0) + 2) % 5, x, y, 39, .28 * blink, T / 900); // lớp khí thứ hai xoay chậm
+    }
+    for (let j = 0; j < 3; j++) {
+      const a = T / 420 + j * 2.094;
+      for (let k = 3; k >= 0; k--) { const b = a - k * .17; L.globalAlpha = (1 - k * .24) * blink; px(x + Math.cos(b) * 19, y + Math.sin(b) * 12 + Math.cos(b) * 5, KT_COLS[k], k ? 1 : 2, k ? 1 : 2); }
+    }
+    L.globalAlpha = 1;
+  });
+  ktFade = ktFade.filter(f => {
+    const a = (T - f.t0) / 350; if (a >= 1) return false;
+    if (KTIMG.naturalWidth) ktSpr(5 + (a * 4 | 0), pos[f.i].x / 4, pos[f.i].y / 4 - 5, 42 + a * 8, .7 * (1 - a));
+    return true;
+  });
+}
+// lớp trên cùng: khiên vỡ (0-150ms) rồi bùng sáng (150-480ms) tại tâm vụ nổ
+function drawKtBlasts(V) {
+  if (!KTIMG.naturalWidth) return;
+  ktBlasts.forEach(([, , x, y, t]) => {
+    const a = V.t - t, bx = x / 4, by = y / 4 - 5;
+    if (a < 150) ktSpr(10 + (a / 50 | 0), bx, by, 44 + a / 8, 1);
+    else if (a < 480) { const k = (a - 150) / 330; ktSpr(13 + Math.min(3, k * 4 | 0), bx, by, 70 + 28 * k, 1 - k * k * .8); }
+  });
+}
+// Dấu hiệu choáng: 3 ngôi sao vàng viền tối xoay vòng trên đầu (gọi trong hệ tọa độ có gốc = tâm nhân vật)
+function drawStunStars(T, y) {
+  L.globalAlpha = .7; for (let k = 0; k < 20; k++) { const a = k * .314; px(Math.cos(a) * 11, y + Math.sin(a) * 4, '#7a5610'); }
+  L.globalAlpha = 1;
+  [0, 1, 2].map(j => T / 200 + j * 2.094).sort((a, b) => Math.sin(a) - Math.sin(b)).forEach(a => {
+    const x = Math.round(Math.cos(a) * 11), sy = Math.round(y + Math.sin(a) * 4);
+    px(x - 1, sy - 3, '#1a1208', 3, 7); px(x - 3, sy - 1, '#1a1208', 7, 3);
+    px(x, sy - 2, '#ffe14d', 1, 5); px(x - 2, sy, '#ffe14d', 5, 1); px(x - 1, sy - 1, '#ffe14d', 3, 3); px(x, sy, '#fff');
+  });
+}
+
 // ================= VẼ =================
 // Vẽ thẳng lên canvas đủ độ phân giải: 1 pixel art = ZOOM pixel màn hình (số nguyên, không méo).
 // Vị trí được làm tròn theo pixel màn hình (không theo pixel art) nên di chuyển mượt.
@@ -1334,12 +1444,13 @@ function frame(T) {
   // vị trí hiển thị: mình = dự đoán, đối thủ = nội suy
   const fade = Math.exp(-dt * 14); err.x *= fade; err.y *= fade;
   const pos = [0, 1].map(i => {
-    if (i === me) { const q = predict(now); return { x: q.x + err.x, y: q.y + err.y }; }
+    if (i === me) return ownPos(V, now, mp, fade);
     return lerpPos(V.a.p[i], V.b.p[i], V.k);
   });
   kkCollect(V, now, T);      // Khống Kiếm: phải chạy trước kaCollect để lấy vị trí cuối của thanh vừa rời đội hình
   kaCollect(V, now, T, pos); // Kiếm Ảnh: gom kiếm của hai bên theo vị trí hiển thị
   htCollect(V, T);           // Huyết Tiễn
+  ktCollect(V, T);           // Khí Thuẫn: vụ nổ
   // camera: bình thường bám vị trí mình; ngay sau mỗi lần dịch chuyển thì trôi mượt tới vị trí mới (tránh giật hình), xong thì bám lại như cũ
   const mtj = mp.tj | 0;
   if (camCur && mtj !== camTj) { camSm = { x: camCur.x, y: camCur.y }; camUntil = T + 450; }
@@ -1409,6 +1520,7 @@ function frame(T) {
 
   drawTp(T, false); // bóng mờ + vệt của Lăng Ba Vi Bộ
   drawHtTrail(T);   // Huyết Tiễn: vệt máu + vòng phóng (dưới nhân vật)
+  drawKtGround(V);  // Khí Thuẫn: vùng nổ (dưới nhân vật)
   drawKa(T, false); // Kiếm Ảnh: quầng xoáy + kiếm ở phía sau người
 
   // bóng mờ (afterimage) khi lướt
@@ -1430,7 +1542,7 @@ function frame(T) {
     if (speed > 30 && speed < 900) d.walk = T;
     d.x = q.x; d.y = q.y;
     if (dir.x < -.15) d.flip = 1; else if (dir.x > .15) d.flip = 0;
-    const mv = i === me ? (Math.hypot(mx, my) > 0 && !(p.fz > 0 || p.rs > 0)) : T - d.walk < 100;
+    const mv = i === me ? (Math.hypot(mx, my) > 0 && !(p.fz > 0 || p.st > 0 || p.rs > 0)) : T - d.walk < 100 && !(p.st > 0);
     const isDummy = pve && i !== me;
     const dead = p.rs > 0, flip = d.flip, fr = mv ? (T / 140 | 0) & 1 : 0, ta = tpAlpha(i, T); // ta: độ rõ khi dịch chuyển
     const A = isDummy ? DUMMY_APP : appOf(pinfo[i].c), K = Math.max(1, Math.round(ZOOM * A.s)) / ZOOM, top = 4 - A.h * K; // mỗi pixel sprite = số nguyên pixel màn hình
@@ -1477,12 +1589,16 @@ function frame(T) {
     if (p.fz > 0) { num(Math.ceil(p.fz / 1000), sx + 1.5, 7, '#bff0ff'); sx += 5; } // biểu tượng bông tuyết đã chuyển lên người; ở đây chỉ còn số giây
     if (p.ps) drawMap(['.g.', 'ggg', 'ggg', 'ggg', '.g.'], { g: '#9be03a' }, Math.round(sx), 7);
     if (dead) num(Math.ceil(p.rs / 1000), 0, -5, '#fff');
+    // choáng: của mình theo gói mới nhất (khớp lúc được điều khiển lại), chỉ bắt đầu hiện khi hình ảnh đã tới lúc nổ; của đối thủ theo thời điểm nội suy. Hết giờ là tắt ngay.
+    const stunMs = i === me ? ((V.a.p[i].st > 0 || V.b.p[i].st > 0) ? mp.st - (now - recvAt) : 0) : p.st - Math.max(0, V.t - V.a.st);
+    if (stunMs > 0 && !dead) drawStunStars(T, isDummy ? Math.round(top) - 5 : Math.round(top) - 7 - 9 - (i === me ? 19 : 15));
     cx.restore();
   });
 
   drawKa(T, true);  // Kiếm Ảnh: kiếm ở phía trước người + kiếm đang tan biến
   drawKk(T);        // Khống Kiếm: kiếm đang phóng / đang bay / đang tan
   drawHtHead(T);    // Huyết Tiễn: đầu tên + hiệu ứng kết thúc
+  drawKtShields(V, T, pos); drawKtBlasts(V); // Khí Thuẫn: khiên quanh người + vụ nổ
   // nhát chém + va chạm của đánh thường (vẽ trên nhân vật để luôn nhìn rõ)
   drawSlash(T, pos); drawHits(T); drawTp(T, true);
   zs.forEach(z => { if (z.k === 'thunder') strikeBolt(z, T, Math.round(z.x / 4), Math.round(z.y / 4)); else if (z.k === 'qi' && pos[z.o]) strikeQi(z, pos[z.o], T); });
@@ -1516,7 +1632,7 @@ function frame(T) {
     const id = mp.sk[k], cd = mp.cd[k], full = (id && G.SK[id] && G.SK[id].cd) || G.CD, rows = cd > 0 ? Math.max(1, Math.ceil(cd / full * 14)) : 0, key = id + '|' + rows; // full = hồi chiêu của riêng kỹ năng (nếu có)
     if (s.key !== key) { s.key = key; drawSkill(s.g, id, rows); L = lc; }
     const t = cd > 0 ? String(Math.ceil(cd / 1000)) : ''; if (s.ct.textContent !== t) s.ct.textContent = t;
-    s.b.style.opacity = (mp.fz > 0 || mp.rs > 0 || !id) ? .5 : '';
+    s.b.style.opacity = (mp.fz > 0 || mp.st > 0 || mp.rs > 0 || !id) ? .5 : '';
   });
   updateStatus(now, mp);
   // nút lướt: phủ tối theo hồi chiêu + số giây còn lại; nháy sáng khi sẵn sàng
@@ -1525,7 +1641,7 @@ function frame(T) {
   const dRows = dRem > 0 ? Math.max(1, Math.ceil(dRem / dFull * 14)) : 0, dKey = (tpOn ? 'L' : 'D') + dRows;
   if (dashBtn.key !== dKey) { dashBtn.key = dKey; drawSkill(dashBtn.g, tpOn ? 'langba' : 'dash', dRows); L = lc; }
   const dTxt = dRem > 0 ? String(Math.ceil(dRem / 1000)) : ''; if (dashBtn.ct.textContent !== dTxt) dashBtn.ct.textContent = dTxt;
-  dashBtn.b.style.opacity = (mp.fz > 0 || mp.rs > 0) ? .5 : '';
+  dashBtn.b.style.opacity = (mp.fz > 0 || mp.st > 0 || mp.rs > 0) ? .5 : '';
   if (dashBtn.cd && dRem === 0) { dashBtn.b.classList.remove('rdy'); void dashBtn.b.offsetWidth; dashBtn.b.classList.add('rdy'); }
   dashBtn.cd = dRem > 0;
   // dùng vị trí của server để khớp với kiểm tra phía server
