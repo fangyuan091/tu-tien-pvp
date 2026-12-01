@@ -34,6 +34,8 @@ h2{margin:0;font-size:22px;color:#ffd23f}
 #ctrl{position:fixed;right:calc(6px + env(safe-area-inset-right));bottom:calc(env(safe-area-inset-bottom) / 2);width:290px;height:292px;pointer-events:none;transform:scale(var(--u));transform-origin:100% 100%}
 #ctrl button{position:absolute;pointer-events:auto;padding:0;width:64px;height:64px;border-radius:50%;background:none;box-shadow:none;opacity:.82;touch-action:none}
 #ctrl button.press{transform:scale(.9);filter:brightness(1.5)}
+#ctrl button .kh{display:none;position:absolute;left:-2px;top:-4px;padding:1px 4px;font:bold 12px/14px monospace;color:#fff;background:rgba(0,0,0,.78);border:1px solid #e0a02e;border-radius:3px;pointer-events:none;z-index:2}
+body.kb #ctrl button .kh{display:block}
 /* chế độ ngắm sét: nút sáng viền xanh; chuyển xám khi ngón tay còn trong nút (thả ra = hủy) */
 #ctrl button.tgt{opacity:1;transform:scale(1.12);filter:brightness(1.35) drop-shadow(0 0 8px #8a8aff)}
 #ctrl button.tgt.cxl{filter:grayscale(.85) brightness(.9)}
@@ -560,6 +562,101 @@ const dashBtn = (() => {
   $('ctrl').appendChild(b);
   return { b, g: b.firstChild.getContext('2d'), ct: b.lastChild, key: '', cd: false };
 })();
+// ================= BÀN PHÍM + CHUỘT (PC) =================
+// W/A/S/D = đi lên / trái / xuống (lùi) / phải · Q = lướt · 1 2 3 4 = ô kỹ năng 1-4 · E = ô kỹ năng 5 · Space = đánh thường.
+// Không thêm luật chơi mới: phím chỉ "bấm" đúng các nút trên màn hình (sự kiện con trỏ giả), nên hồi chiêu, chặn khi choáng / băng / chết, đồng bộ server và ngắm đều giữ nguyên.
+// Kỹ năng kéo-để-ngắm (Lôi Trạch, Tuyết Tẫn Phá Thiên): BẤM phím để vào chế độ ngắm, di chuột để chọn hướng / vùng, NHẤP CHUỘT TRÁI để khai triển. Hủy ngắm: Esc, chuột phải hoặc bấm lại phím đó (không bắn, không tốn hồi chiêu).
+// Hướng ngắm của các chiêu khác theo con trỏ chuột (từ nhân vật tới con trỏ) sau khi bạn bấm phím đầu tiên; chưa có chuột thì dùng hướng đi như cũ. Joystick cảm ứng / chuột vẫn dùng được song song.
+const KB_MOVE = { KeyW: [0, -1], KeyS: [0, 1], KeyA: [-1, 0], KeyD: [1, 0] };
+const KB_SKILL = { Digit1: 0, Digit2: 1, Digit3: 2, Digit4: 3, Numpad1: 0, Numpad2: 1, Numpad3: 2, Numpad4: 3, KeyE: 4 };
+const KB_ID = 9001; // mã con trỏ giả (không trùng con trỏ thật)
+const kbKeys = new Set();
+let kbView = null, kbMouse = null, kbDrag = null, kbUsed = false, kbAtkAt = 0;
+function kbLabel(b, t) { const i = document.createElement('i'); i.className = 'kh'; i.textContent = t; b.appendChild(i); }
+skBtn.forEach((o, k) => kbLabel(o.b, k < 4 ? String(k + 1) : 'E'));
+kbLabel(dashBtn.b, 'Q'); kbLabel($('atk'), 'Spc');
+const kbChestOpen = () => $('chest').classList.contains('on');
+function kbUse() { if (!kbUsed) { kbUsed = true; document.body.classList.add('kb'); } }
+function kbFire(b, type, x, y) { // phát sự kiện con trỏ giả lên nút
+  const r = b.getBoundingClientRect(), cxp = x === undefined ? r.left + r.width / 2 : x, cyp = y === undefined ? r.top + r.height / 2 : y;
+  b.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: KB_ID, pointerType: 'mouse', button: 0, buttons: type === 'pointerup' ? 0 : 1, clientX: cxp, clientY: cyp }));
+}
+// độ lệch (css px) từ nhân vật tới con trỏ chuột; chưa có chuột thì theo hướng ngắm hiện tại
+function kbOffset() {
+  if (kbMouse && kbView) {
+    const r = cv.getBoundingClientRect(), d = devicePixelRatio || 1;
+    return { x: kbMouse.x - (r.left + (kbView.x - kbView.camX) * ZOOM / d), y: kbMouse.y - (r.top + (kbView.y - kbView.camY) * ZOOM / d) };
+  }
+  return { x: aim.x * 90, y: aim.y * 90 };
+}
+function kbDragTick() { // cập nhật điểm "ngón tay" giả theo chuột khi đang giữ phím kỹ năng kéo-để-ngắm
+  if (!kbDrag) return;
+  const base = TT.on ? TT : TH.on ? TH : null;
+  if (!base) { kbDrag = null; return; }                 // server / luật từ chối hoặc ngắm đã bị ngắt (choáng, băng, chết...)
+  const o = kbOffset(); kbFire(kbDrag.b, 'pointermove', base.cx + o.x, base.cy + o.y);
+}
+function kbDragEnd(cancel) {
+  if (!kbDrag) return;
+  const d = kbDrag, base = TT.on ? TT : TH.on ? TH : null;
+  if (base && !cancel) { kbDragTick(); const o = kbOffset(); kbFire(d.b, 'pointerup', base.cx + o.x, base.cy + o.y); }
+  else if (base) kbFire(d.b, 'pointercancel');
+  kbDrag = null;
+}
+function kbSkill(code, k) {
+  const b = skBtn[k].b;
+  if (thunderSlot(k) || ttSlot(k)) {
+    if (kbDrag) { if (kbDrag.code === code) kbDragEnd(true); return; } // bấm lại đúng phím đang ngắm = hủy
+    kbDrag = { code, b }; kbFire(b, 'pointerdown');
+    if (TT.on) $('tgtHint').textContent = 'Di chuột để ngắm · Nhấp chuột trái để bắn · Esc hủy';
+    kbDragTick();
+  } else kbFire(b, 'pointerdown');
+}
+addEventListener('keydown', e => {
+  if (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+  if (e.ctrlKey || e.metaKey || e.altKey || !playing) return;
+  const c = e.code;
+  if (c === 'Escape' && kbDrag) { kbDragEnd(true); e.preventDefault(); return; }
+  if (KB_MOVE[c]) { kbKeys.add(c); kbUse(); e.preventDefault(); return; }
+  const k = KB_SKILL[c], known = k !== undefined || c === 'KeyQ' || c === 'Space';
+  if (!known) return;
+  e.preventDefault(); kbUse();
+  if (kbChestOpen()) return;
+  const now = performance.now();
+  if (c === 'Space') { if (now - kbAtkAt >= 100) { kbAtkAt = now; kbFire($('atk'), 'pointerdown'); } return; } // giữ Space = đánh liên tục
+  if (e.repeat) return;
+  if (c === 'KeyQ') kbFire(dashBtn.b, 'pointerdown');
+  else kbSkill(c, k);
+});
+addEventListener('keyup', e => {
+  if (KB_MOVE[e.code]) kbKeys.delete(e.code);
+});
+// đang ngắm bằng phím: chuột trái = khai triển, chuột phải = hủy (bắt ở pha capture để không kích hoạt joystick / nút bên dưới)
+addEventListener('pointerdown', e => {
+  if (!e.isTrusted || !kbDrag || e.pointerType !== 'mouse') return;
+  e.preventDefault(); e.stopPropagation();
+  kbMouse = { x: e.clientX, y: e.clientY };
+  kbDragEnd(e.button !== 0);
+}, true);
+function kbReset() { kbKeys.clear(); if (kbDrag) kbDragEnd(true); }
+addEventListener('blur', kbReset);
+document.addEventListener('visibilitychange', () => { if (document.hidden) kbReset(); });
+addEventListener('pointermove', e => { if (e.pointerType === 'mouse') kbMouse = { x: e.clientX, y: e.clientY }; });
+document.documentElement.addEventListener('mouseleave', () => { kbMouse = null; });
+// mỗi 30ms: đồng bộ hướng đi từ WASD, hướng ngắm theo chuột, và điểm ngắm của kỹ năng đang giữ phím
+setInterval(() => {
+  if (!playing) return;
+  kbDragTick();
+  if (kbUsed && kbMouse && kbView && !kbChestOpen()) { // ngắm theo chuột (không đè lên cần ngắm cảm ứng đang giữ)
+    const o = kbOffset(), n = Math.hypot(o.x, o.y);
+    if (n > 6) { if (!aim.held || aim.kb) { aim.held = true; aim.kb = true; aim.sx = o.x / n; aim.sy = o.y / n; } }
+  } else if (aim.kb) { aim.held = false; aim.kb = false; aim.sx = aim.sy = 0; }
+  if (joyHeld) return; // joystick đang giữ: nó quyết định hướng đi
+  let x = 0, y = 0;
+  if (!kbChestOpen()) kbKeys.forEach(c => { x += KB_MOVE[c][0]; y += KB_MOVE[c][1]; });
+  const n = Math.hypot(x, y), nx = n ? x / n : 0, ny = n ? y / n : 0;
+  if (nx !== mx || ny !== my) { mx = nx; my = ny; flushInput(true); }
+}, 30);
+
 // Thời gian hồi chiêu lướt còn lại (ms): lấy số lớn nhất giữa server báo và ước tính cục bộ để không bấm sớm
 function dashRem(now) {
   const p = S.p[me];
@@ -820,7 +917,7 @@ function drawTargeting(T, q, mp) {
   const t = thClamp(q.x, q.y, q.x + TH.ox * upc, q.y + TH.oy * upc);
   Object.assign(TH, { valid, tx: t.x, ty: t.y, qx: q.x, qy: q.y });
   $('tgtHint').classList.toggle('cxl', !valid); TH.btn.classList.toggle('cxl', !valid);
-  const msg = valid ? 'Thả để giáng sét' : 'Kéo ra khỏi nút để chọn vùng · thả tại nút để hủy';
+  const msg = kbDrag ? (valid ? 'Nhấp chuột trái để giáng sét · Esc hủy' : 'Di chuột ra xa nhân vật để chọn vùng · Esc hủy') : valid ? 'Thả để giáng sét' : 'Kéo ra khỏi nút để chọn vùng · thả tại nút để hủy';
   if (TH.msg !== msg) { TH.msg = msg; $('tgtHint').textContent = msg; }
   const qx = Math.round(q.x / 4), qy = Math.round(q.y / 4);
   L.globalAlpha = .6; ring(qx, qy, Math.round(G.THUNDER_RANGE / 4), '#c8c8ff', true, (T / 250) | 0); L.globalAlpha = 1;
@@ -1717,6 +1814,7 @@ function frame(T) {
   const camX = snapPx(camAxis(snapPx(cpos.x / 4), cv.width / ZOOM, PW, OVER_X));
   const camY = snapPx(camAxis(snapPx(cpos.y / 4), cv.height / ZOOM, PH, OVER_Y));
   ttCollect(V, T, dt, now, mp, pos, camY); // Tuyết Tẫn Phá Thiên: mũi tên, nỏ, băng giam
+  kbView = { camX, camY, x: pos[me].x / 4, y: pos[me].y / 4 }; // cho bàn phím + chuột: quy vị trí chuột thành hướng ngắm
   const [shx, shy] = shakeOff(T);
   cx.setTransform(ZOOM, 0, 0, ZOOM, -Math.round((camX + shx) * ZOOM), -Math.round((camY + shy) * ZOOM));
   cx.drawImage(ground, 0, 0);
