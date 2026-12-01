@@ -1,5 +1,5 @@
 // Server nhỏ: phục vụ index.html + WebSocket. Server giữ toàn bộ trạng thái trận (authoritative).
-const http = require('http'), fs = require('fs'), path = require('path');
+const http = require('http'), fs = require('fs'), path = require('path'), crypto = require('crypto');
 const { WebSocketServer } = require('ws');
 
 // ---- Thông số dễ chỉnh ----
@@ -98,21 +98,206 @@ const FX = {
 };
 const FX_PUBLIC = Object.fromEntries(Object.entries(FX).map(([id, d]) => [id, { name: d.name, debuff: !!d.debuff }]));
 
+// ---- Tài khoản (đăng ký / đăng nhập) ----
+// Mỗi tài khoản gồm: s = muối, h = băm scrypt của mật khẩu, c = ngày tạo (tuyệt đối không lưu mật khẩu gốc).
+// Nơi lưu (chọn tự động):
+//   - Có biến môi trường DATABASE_URL  -> Postgres (dùng Neon miễn phí): bền vững, không mất khi deploy lại hay Render ngủ. ĐÂY LÀ CÁCH DÙNG KHI TRIỂN KHAI.
+//   - Không có DATABASE_URL            -> file JSON trong DATA_DIR (mặc định ./data): chỉ để chạy thử trên máy; trên Render sẽ mất khi deploy lại / khởi động lại.
+const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
+const ACC_FILE = path.join(DATA_DIR, 'accounts.json');
+const USER_MIN = 10, USER_MAX = NAME_MAX;   // tên đăng nhập cũng là tên hiển thị nên tối đa bằng NAME_MAX (12)
+const PASS_MIN = 8, PASS_MAX = 128;
+// Giới hạn chống lạm dụng (bộ đếm nằm trong bộ nhớ, khởi động lại thì xóa)
+const FAIL_USER_MAX = 5, FAIL_IP_MAX = 20, FAIL_WIN = 15 * 60 * 1000;   // sai mật khẩu: 5 lần / tài khoản, 20 lần / IP trong 15 phút
+const REG_IP_MAX = 20, REG_WIN = 60 * 60 * 1000;                        // đăng ký: 20 tài khoản / IP / giờ (nhiều bạn có thể dùng chung một mạng)
+const TRY_IP_MAX = 40, TRY_WIN = 60 * 1000;                             // tổng số lần thử đăng nhập / đăng ký / đổi mật khẩu: 40 / IP / phút
+const BAD_LOGIN = 'Sai tên đăng nhập hoặc mật khẩu.', LOCKED = 'Sai quá nhiều lần. Hãy thử lại sau 15 phút.', BUSY = 'Thao tác quá nhanh. Hãy thử lại sau ít phút.';
+
+function loadAccounts() {
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  if (!fs.existsSync(ACC_FILE)) return new Map();
+  try { return new Map(Object.entries(JSON.parse(fs.readFileSync(ACC_FILE, 'utf8')))); }
+  catch (e) { console.error('Không đọc được ' + ACC_FILE + ' (' + e.message + '). Dừng lại để không ghi đè dữ liệu tài khoản.'); process.exit(1); }
+}
+// Ghi file an toàn: ghi ra file tạm rồi đổi tên, các lần ghi xếp hàng nối đuôi nhau
+let saving = Promise.resolve();
+function saveFile(accounts) {
+  const data = JSON.stringify(Object.fromEntries(accounts)), tmp = ACC_FILE + '.tmp';
+  saving = saving.catch(() => {}).then(async () => {
+    const fh = await fs.promises.open(tmp, 'w');
+    try { await fh.writeFile(data); await fh.sync(); } finally { await fh.close(); }
+    await fs.promises.rename(tmp, ACC_FILE);
+  });
+  return saving;
+}
+// Giao diện lưu trữ chung (cả hai kiểu đều có đúng 4 hàm):
+//   init() · get(u) -> {s,h} hoặc undefined · create(u, rec) -> true nếu tạo được, false nếu tên đã có · setPw(u, {s,h,pc})
+function fileStore() {
+  const accounts = loadAccounts();
+  return {
+    kind: 'file',
+    async init() { console.log('Tài khoản: ' + accounts.size + ' — lưu bằng FILE tại ' + ACC_FILE + ' (chỉ để chạy thử; trên Render hãy dùng DATABASE_URL)'); },
+    async get(u) { return accounts.get(u); },
+    async create(u, rec) {
+      if (accounts.has(u)) return false;           // kiểm tra + thêm xảy ra liền nhau (không có await xen giữa) nên không bị trùng
+      accounts.set(u, rec);
+      try { await saveFile(accounts); } catch (e) { accounts.delete(u); throw e; }
+      return true;
+    },
+    async setPw(u, rec) {
+      const old = accounts.get(u); accounts.set(u, { ...old, ...rec });
+      try { await saveFile(accounts); } catch (e) { accounts.set(u, old); throw e; }
+    }
+  };
+}
+function pgStore(url) {
+  const { Pool } = require('pg');   // chỉ cần thư viện này khi dùng DATABASE_URL
+  const pool = new Pool({ connectionString: url, max: 5, idleTimeoutMillis: 30000, connectionTimeoutMillis: 15000 }); // 15 giây: đủ cho Neon "thức dậy" sau khi ngủ
+  pool.on('error', e => console.error('Postgres (kết nối rảnh bị ngắt, sẽ tự nối lại):', e.message)); // không để lỗi này làm sập server
+  // Neon tắt máy khi rảnh nên kết nối cũ có thể đã chết: lỗi kết nối (không phải lỗi SQL của server) thì thử lại đúng 1 lần
+  const q = async (sql, args) => {
+    try { return await pool.query(sql, args); }
+    catch (e) { if (/^[0-9A-Z]{5}$/.test(String(e.code || ''))) throw e; return pool.query(sql, args); }
+  };
+  return {
+    kind: 'postgres',
+    async init() {
+      await q('CREATE TABLE IF NOT EXISTS accounts (username TEXT PRIMARY KEY, salt TEXT NOT NULL, hash TEXT NOT NULL, created BIGINT NOT NULL, pw_changed BIGINT)');
+      const r = await q('SELECT count(*) AS n FROM accounts');
+      console.log('Tài khoản: ' + r.rows[0].n + ' — lưu bằng POSTGRES (DATABASE_URL)');
+    },
+    async get(u) {
+      const r = await q('SELECT salt, hash FROM accounts WHERE username = $1', [u]);
+      return r.rows[0] ? { s: r.rows[0].salt, h: r.rows[0].hash } : undefined;
+    },
+    async create(u, rec) { // PRIMARY KEY (phân biệt hoa thường) + ON CONFLICT: hai người đăng ký cùng lúc thì chỉ một người được
+      const r = await q('INSERT INTO accounts (username, salt, hash, created) VALUES ($1, $2, $3, $4) ON CONFLICT (username) DO NOTHING', [u, rec.s, rec.h, rec.c]);
+      return r.rowCount === 1;
+    },
+    async setPw(u, rec) { await q('UPDATE accounts SET salt = $2, hash = $3, pw_changed = $4 WHERE username = $1', [u, rec.s, rec.h, rec.pc]); }
+  };
+}
+const store = process.env.DATABASE_URL ? pgStore(process.env.DATABASE_URL) : fileStore();
+// Chuẩn bị nơi lưu (tạo bảng nếu chưa có). Neon có thể cần vài giây để thức dậy nên thử tối đa 3 lần; vẫn lỗi thì dừng hẳn để báo rõ trong log.
+const storeReady = (async () => {
+  for (let i = 1; ; i++) {
+    try { return await store.init(); }
+    catch (e) {
+      console.error('Không kết nối được nơi lưu tài khoản (lần ' + i + '/3): ' + e.message);
+      if (i >= 3) { console.error('Dừng server. Hãy kiểm tra biến DATABASE_URL.'); process.exit(1); }
+      await new Promise(r => setTimeout(r, 3000));
+    }
+  }
+})();
+// scrypt (có sẵn trong Node, chạy ở luồng riêng nên không làm đứng vòng lặp game)
+const hashPw = (pw, salt) => new Promise((ok, no) => crypto.scrypt(pw, salt, 64, (e, k) => e ? no(e) : ok(k)));
+const DUMMY_SALT = crypto.randomBytes(16); // tài khoản không tồn tại vẫn tốn thời gian băm như thật, để không dò được tên nào có tài khoản
+// Luật tên đăng nhập / mật khẩu (server là nơi quyết định; client chỉ kiểm tra trước cho tiện). Trả về chuỗi lỗi, hoặc '' nếu hợp lệ.
+function userErr(u) {
+  if (typeof u !== 'string' || u.length < USER_MIN) return 'Tên đăng nhập tối thiểu ' + USER_MIN + ' ký tự.';
+  if (u.length > USER_MAX) return 'Tên đăng nhập tối đa ' + USER_MAX + ' ký tự.';
+  if (!/^[A-Za-z0-9_]+$/.test(u)) return 'Tên đăng nhập chỉ gồm chữ A-Z, a-z, số 0-9 và dấu _ (không dấu, không khoảng trắng, không ký tự đặc biệt).';
+  if (!/[A-Z]/.test(u)) return 'Tên đăng nhập phải có ít nhất 1 chữ hoa.';
+  if (!/[0-9]/.test(u)) return 'Tên đăng nhập phải có cả chữ lẫn số.';
+  return '';
+}
+function passErr(p) {
+  if (typeof p !== 'string' || p.length < PASS_MIN) return 'Mật khẩu tối thiểu ' + PASS_MIN + ' ký tự.';
+  if (p.length > PASS_MAX) return 'Mật khẩu tối đa ' + PASS_MAX + ' ký tự.';
+  if (!/[A-Z]/.test(p) || !/[a-z]/.test(p) || !/[0-9]/.test(p)) return 'Mật khẩu phải có chữ hoa, chữ thường và số.';
+  return '';
+}
+// Bộ đếm theo khóa: key -> danh sách thời điểm
+const hits = new Map();
+function hitCount(key, win) {
+  const now = Date.now(), a = (hits.get(key) || []).filter(t => now - t < win);
+  if (a.length) hits.set(key, a); else hits.delete(key);
+  return a.length;
+}
+const addHit = key => { const a = hits.get(key); if (a) a.push(Date.now()); else hits.set(key, [Date.now()]); };
+setInterval(() => { for (const k of [...hits.keys()]) hitCount(k, 60 * 60 * 1000); }, 5 * 60 * 1000).unref(); // dọn bộ đếm cũ
+// IP người dùng: Render đặt IP thật vào các header này (cf-connecting-ip do Cloudflare đặt nên không giả được); chạy local thì lấy IP kết nối
+function clientIp(req) {
+  const h = req.headers;
+  return String(h['cf-connecting-ip'] || h['true-client-ip'] || String(h['x-forwarded-for'] || '').split(',')[0] || req.socket.remoteAddress || 'unknown').trim();
+}
+// Mỗi tài khoản chỉ có MỘT phiên: đăng nhập mới đẩy phiên cũ ra
+const sessions = new Map(); // tên đăng nhập -> ws
+function startSession(ws, u) {
+  if (ws.readyState !== 1) return;   // kết nối đã đóng trong lúc đang băm mật khẩu
+  const old = sessions.get(u);
+  if (old && old !== ws) { old.user = null; leave(old); send(old, { t: 'kicked' }); }
+  ws.user = u; sessions.set(u, ws);
+  send(ws, { t: 'authok', u });
+}
+async function authMsg(ws, m) {
+  if (ws.authBusy) return;           // đang xử lý một yêu cầu trước đó của kết nối này
+  ws.authBusy = true;
+  const pw = m.t === 'chpw';
+  const fail = text => send(ws, pw ? { t: 'pw', ok: false, m: text } : { t: 'autherr', m: text });
+  try {
+    await storeReady;
+    const ip = ws.ip;
+    if (hitCount('t:' + ip, TRY_WIN) >= TRY_IP_MAX) return fail(BUSY);
+    addHit('t:' + ip);
+    if (m.t === 'register') {
+      if (ws.user) return fail('Bạn đã đăng nhập.');
+      const u = m.u, p = m.p, e = userErr(u) || passErr(p);
+      if (e) return fail(e);
+      if (await store.get(u)) return fail('Tên đăng nhập đã tồn tại.');
+      if (hitCount('r:' + ip, REG_WIN) >= REG_IP_MAX) return fail('Đăng ký quá nhiều lần từ mạng này. Hãy thử lại sau.');
+      addHit('r:' + ip);
+      const salt = crypto.randomBytes(16), key = await hashPw(p, salt);
+      let made;   // tạo thật sự: nơi lưu tự bảo đảm không trùng tên (kể cả khi người khác vừa đăng ký trùng trong lúc băm)
+      try { made = await store.create(u, { s: salt.toString('hex'), h: key.toString('hex'), c: Date.now() }); }
+      catch (err) { console.error('Lỗi ghi tài khoản:', err); return fail('Không lưu được tài khoản. Hãy thử lại.'); }
+      if (!made) return fail('Tên đăng nhập đã tồn tại.');
+      startSession(ws, u);
+    } else if (m.t === 'login') {
+      if (ws.user) return fail('Bạn đã đăng nhập.');
+      const u = m.u, p = m.p;
+      if (userErr(u) || typeof p !== 'string' || p.length > PASS_MAX) return fail(BAD_LOGIN);   // tên sai định dạng thì chắc chắn chưa có tài khoản
+      if (hitCount('fu:' + u, FAIL_WIN) >= FAIL_USER_MAX || hitCount('fi:' + ip, FAIL_WIN) >= FAIL_IP_MAX) return fail(LOCKED);
+      const rec = await store.get(u);
+      const key = await hashPw(p, rec ? Buffer.from(rec.s, 'hex') : DUMMY_SALT);
+      if (!rec || !crypto.timingSafeEqual(key, Buffer.from(rec.h, 'hex'))) { addHit('fu:' + u); addHit('fi:' + ip); return fail(BAD_LOGIN); }
+      hits.delete('fu:' + u);
+      startSession(ws, u);
+    } else if (pw) { // đổi mật khẩu: phải đang đăng nhập và nhập đúng mật khẩu hiện tại
+      const u = ws.user;
+      if (!u) return fail('Hãy đăng nhập trước.');
+      const o = m.o, n = m.n, e = passErr(n);
+      if (typeof o !== 'string') return fail('Hãy nhập mật khẩu hiện tại.');
+      if (e) return fail(e);
+      if (hitCount('fu:' + u, FAIL_WIN) >= FAIL_USER_MAX || hitCount('fi:' + ip, FAIL_WIN) >= FAIL_IP_MAX) return fail(LOCKED);
+      const rec = await store.get(u);
+      if (!rec) return fail('Tài khoản không tồn tại.');
+      const okOld = o.length <= PASS_MAX && crypto.timingSafeEqual(await hashPw(o, Buffer.from(rec.s, 'hex')), Buffer.from(rec.h, 'hex'));
+      if (!okOld) { addHit('fu:' + u); addHit('fi:' + ip); return fail('Mật khẩu hiện tại không đúng.'); }
+      const salt = crypto.randomBytes(16), key = await hashPw(n, salt);
+      try { await store.setPw(u, { s: salt.toString('hex'), h: key.toString('hex'), pc: Date.now() }); }
+      catch (err) { console.error('Lỗi ghi tài khoản:', err); return fail('Không lưu được mật khẩu mới. Hãy thử lại.'); }
+      hits.delete('fu:' + u);
+      send(ws, { t: 'pw', ok: true, m: 'Đã đổi mật khẩu.' });
+    }
+  } catch (err) { console.error('Lỗi xác thực:', err); fail('Lỗi máy chủ. Hãy thử lại.'); }
+  finally { ws.authBusy = false; }
+}
+
 // ---- HTTP ----
 const html = fs.readFileSync(path.join(__dirname, 'index.html'));
 const server = http.createServer((q, s) => {
   s.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
   s.end(html);
 });
-const wss = new WebSocketServer({ server });
+const wss = new WebSocketServer({ server, maxPayload: 16 * 1024 }); // gói tin game rất nhỏ; giới hạn 16 KB để không bị gửi gói khổng lồ
 const PORT = process.env.PORT || 3000;
 server.listen(PORT, () => console.log('Chạy tại http://localhost:' + PORT));
 
 // ---- Phòng ----
 const rooms = new Map();
-// Hồ sơ người chơi do client gửi: tên chỉ gồm A-Z, a-z, 0-9; kiểu nhân vật là số nguyên hợp lệ
-const cleanName = v => String(v == null ? '' : v).replace(/[^A-Za-z0-9]/g, '').slice(0, NAME_MAX);
-const profile = m => ({ name: cleanName(m.name) || 'Player', ch: Number.isInteger(m.ch) && m.ch >= 0 && m.ch < CHAR_COUNT ? m.ch : 0 });
+// Hồ sơ người chơi: tên = tên đăng nhập của tài khoản (server tự lấy, không tin client); kiểu nhân vật do client gửi, phải là số nguyên hợp lệ
+const profile = (m, ws) => ({ name: ws.user, ch: Number.isInteger(m.ch) && m.ch >= 0 && m.ch < CHAR_COUNT ? m.ch : 0 });
 const roster = room => room.players.map(q => ({ n: q.name, c: q.ch }));
 const send = (ws, o) => { if (ws.readyState === 1) ws.send(JSON.stringify(o)); };
 
@@ -730,24 +915,30 @@ function game(ws, m) {
   }
 }
 
-wss.on('connection', ws => {
+const LOBBY_MSG = new Set(['create', 'quick', 'join', 'pve']); // các lệnh vào phòng: bắt buộc phải đăng nhập
+wss.on('connection', (ws, req) => {
+  ws.ip = clientIp(req); ws.user = null;
+  ws.on('error', () => {}); // gói tin quá lớn / kết nối hỏng: ws tự đóng kết nối, không để lỗi làm sập server
   send(ws, { t: 'hello', W, H, R, SPEED, MAXHP, CD, CHEST, CHEST_RANGE, SK, DASH_DIST, DASH_MS: DASH_STEPS * STEP, DASH_CD, THUNDER_R, THUNDER_RANGE, THUNDER_DELAY, THUNDER_MS, QI_MS, KA_SPIN, KA_MAX, KA_LIFE, KA_LEN, KA_HALFW, KK_SPEED, KK_WINDUP_MS: KK_WINDUP_STEPS * STEP, HT_SPEED, HT_TRAIL, HT_WALL, TT_SPEED, TT_TRAIL, TT_TRAP_MS, TT_HALFW, TT_TAIL, KT_R, DUM_RANGE, FX: FX_PUBLIC });
   ws.on('message', raw => {
     let m; try { m = JSON.parse(raw); } catch { return; }
     if (!m || typeof m !== 'object') return;
-    if (m.t === 'create') { leave(ws); join(ws, mkRoom(false), profile(m)); }
-    else if (m.t === 'pve') { leave(ws); joinPve(ws, profile(m)); }
+    if (m.t === 'register' || m.t === 'login' || m.t === 'chpw') return void authMsg(ws, m);
+    // Chưa đăng nhập thì không vào được phòng / không chơi được gì
+    if (!ws.user) { if (LOBBY_MSG.has(m.t)) send(ws, { t: 'authreq' }); return; }
+    if (m.t === 'create') { leave(ws); join(ws, mkRoom(false), profile(m, ws)); }
+    else if (m.t === 'pve') { leave(ws); joinPve(ws, profile(m, ws)); }
     else if (m.t === 'exit') leave(ws);
     else if (m.t === 'quick') {
       leave(ws);
-      join(ws, [...rooms.values()].find(r => r.pub && r.players.length === 1) || mkRoom(true), profile(m));
+      join(ws, [...rooms.values()].find(r => r.pub && r.players.length === 1) || mkRoom(true), profile(m, ws));
     } else if (m.t === 'join') {
       leave(ws);
       const r = rooms.get(String(m.code));
       if (!r) return send(ws, { t: 'err', m: 'Không tìm thấy phòng.' });
       if (r.players.length >= 2) return send(ws, { t: 'err', m: 'Phòng đã đầy.' });
-      join(ws, r, profile(m));
+      join(ws, r, profile(m, ws));
     } else if (ws.p) game(ws, m);
   });
-  ws.on('close', () => leave(ws));
+  ws.on('close', () => { leave(ws); if (ws.user && sessions.get(ws.user) === ws) sessions.delete(ws.user); });
 });

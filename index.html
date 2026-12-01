@@ -93,7 +93,15 @@ input{-webkit-user-select:text;user-select:text}
 button.sm{padding:10px 12px}
 #chView{width:120px;height:132px}
 #chName{font-size:12px;color:#ffd23f;margin-top:-4px}
-#pname{width:160px}
+#pname{width:160px;padding:10px;background:#2a1d14;color:#ffe9b8;box-shadow:0 0 0 3px #1a110a,inset 0 3px 0 #150d08;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* màn hình đăng nhập / đăng ký và cài đặt: cuộn được khi màn hình thấp (điện thoại xoay ngang) */
+#auth,#settings{justify-content:flex-start;overflow-y:auto;touch-action:pan-y}
+#auth>.col,#settings>.col{margin:auto;gap:8px;padding:6px 0}
+#auth input,#settings input{width:240px;padding:8px 10px}
+.tabs{display:flex;gap:12px}
+.tabs button.on{background:#b8862b;box-shadow:0 0 0 3px #1a110a,inset 0 3px 0 #ffd87a,inset 0 -4px 0 #7a5614}
+.amsg{min-height:18px;max-width:320px;color:#ffd23f;font-weight:400}
+.note{max-width:320px;font-size:11px;font-weight:400;opacity:.75;line-height:1.35}
 #ctrl button.rdy{animation:rdy .45s}
 @keyframes rdy{0%{filter:brightness(2.2);transform:scale(1.18)}100%{filter:none;transform:none}}
 #rot{display:none;z-index:9;font-size:20px}
@@ -119,21 +127,48 @@ button.sm{padding:10px 12px}
   </div>
 </div>
 
-<div id="lobby" class="ov on">
+<div id="auth" class="ov on">
+  <div class="col">
+    <h2 class="sh">Đấu trường PvP 1v1</h2>
+    <div class="tabs"><button id="tLogin" class="on">Đăng nhập</button><button id="tReg">Đăng ký</button></div>
+    <input id="au" maxlength="12" placeholder="Tên đăng nhập" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false">
+    <input id="apw" type="password" maxlength="128" placeholder="Mật khẩu" autocomplete="current-password">
+    <input id="apw2" type="password" maxlength="128" placeholder="Nhập lại mật khẩu" autocomplete="new-password" style="display:none">
+    <div id="aNote" class="note" style="display:none">Tên đăng nhập: 10-12 ký tự, chỉ A-Z a-z 0-9 và _, có ít nhất 1 chữ hoa và 1 số. Mật khẩu: 8-128 ký tự, có chữ hoa, chữ thường và số.</div>
+    <button id="aGo">Đăng nhập</button>
+    <div id="amsg" class="amsg">Đang kết nối...</div>
+  </div>
+</div>
+
+<div id="lobby" class="ov">
   <h2 class="sh">Đấu trường PvP 1v1</h2>
   <div class="row">
     <div class="col">
       <div class="row"><button id="chL" class="sm">&lt;</button><canvas id="chView" width="40" height="44"></canvas><button id="chR" class="sm">&gt;</button></div>
       <div id="chName"></div>
-      <input id="pname" maxlength="12" placeholder="Tên (A-Z, 0-9)" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+      <div id="pname"></div>
     </div>
     <div class="col">
       <div class="row"><button id="bQuick">Vào nhanh</button><button id="bCreate">Tạo phòng</button></div>
       <div class="row"><input id="code" inputmode="numeric" maxlength="4" placeholder="Mã phòng"><button id="bJoin">Vào phòng</button></div>
-      <div class="row"><button id="bPve">Phòng tập (PvE)</button></div>
+      <div class="row"><button id="bPve">Phòng tập (PvE)</button><button id="bSet">Cài đặt</button></div>
     </div>
   </div>
-  <div id="lmsg">Đang kết nối...</div>
+  <div id="lmsg"></div>
+</div>
+
+<div id="settings" class="ov">
+  <div class="col">
+    <h2 class="sh">Cài đặt</h2>
+    <div>Tài khoản: <span id="suser" style="color:#ffe9b8"></span></div>
+    <div style="color:#ffd23f">Đổi mật khẩu</div>
+    <input id="sold" type="password" maxlength="128" placeholder="Mật khẩu hiện tại" autocomplete="current-password">
+    <input id="snew" type="password" maxlength="128" placeholder="Mật khẩu mới" autocomplete="new-password">
+    <input id="snew2" type="password" maxlength="128" placeholder="Nhập lại mật khẩu mới" autocomplete="new-password">
+    <div class="note">Mật khẩu: 8-128 ký tự, có chữ hoa, chữ thường và số.</div>
+    <div class="row"><button id="sGo">Đổi mật khẩu</button><button id="sBack">← Quay lại</button></div>
+    <div id="smsg" class="amsg"></div>
+  </div>
 </div>
 
 <div id="chest" class="ov">
@@ -157,20 +192,27 @@ function connect() {
   ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host);
   ws.onmessage = e => on(JSON.parse(e.data));
   ws.onclose = () => {
-    endMatch('Mất kết nối. Đang thử lại...');
+    authUser = null; wasDown = true;
+    endMatch(''); showAuth('Mất kết nối. Đang thử lại...'); // mất kết nối = phải đăng nhập lại
     setTimeout(connect, 1500);
   };
 }
 const send = o => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); };
 
 let pve = false, chestPos = null;
+let authUser = null, wasDown = false; // tên tài khoản đang đăng nhập (null = chưa đăng nhập)
 function endMatch(msg) {
   playing = false; fxClear(); $('exitBtn').style.display = 'none'; releaseAll(); $('ui').classList.remove('on'); $('chest').classList.remove('on');
   $('lobby').classList.add('on'); $('lmsg').textContent = msg;
 }
 
 function on(m) {
-  if (m.t === 'hello') { G = m; $('lmsg').textContent = ''; }
+  if (m.t === 'hello') { G = m; $('lmsg').textContent = ''; if ($('auth').classList.contains('on')) $('amsg').textContent = wasDown ? 'Đã kết nối lại. Hãy đăng nhập lại.' : ''; wasDown = false; }
+  else if (m.t === 'authok') onAuthOk(m.u);
+  else if (m.t === 'autherr') { authBusy = false; $('amsg').textContent = m.m; }
+  else if (m.t === 'pw') { sBusy = false; $('smsg').textContent = m.m; if (m.ok) ['sold', 'snew', 'snew2'].forEach(id => $(id).value = ''); }
+  else if (m.t === 'kicked') { authUser = null; endMatch(''); showAuth('Tài khoản vừa đăng nhập ở nơi khác.'); }
+  else if (m.t === 'authreq') { authUser = null; endMatch(''); showAuth('Hãy đăng nhập để chơi.'); }
   else if (m.t === 'wait') $('lmsg').textContent = 'Đang chờ đối thủ... Mã phòng: ' + m.code;
   else if (m.t === 'err') $('lmsg').textContent = m.m;
   else if (m.t === 'init') {
@@ -2044,12 +2086,68 @@ function offscreen(q, p, camX, camY) {
   cx.restore();
 }
 
-// ================= MENU: CHỌN NHÂN VẬT + TÊN HIỂN THỊ =================
-const cleanName = t => String(t || '').replace(/[^A-Za-z0-9]/g, '').slice(0, NAME_MAX); // chỉ A-Z, a-z, 0-9
-const pname = $('pname'), chg = $('chView').getContext('2d');
+// ================= TÀI KHOẢN: ĐĂNG NHẬP / ĐĂNG KÝ / CÀI ĐẶT =================
+// Server kiểm tra lại toàn bộ; các luật dưới đây chỉ để báo lỗi sớm cho người chơi (phải khớp với server.js).
+const userErr = u => u.length < 10 ? 'Tên đăng nhập tối thiểu 10 ký tự.' : u.length > 12 ? 'Tên đăng nhập tối đa 12 ký tự.'
+  : !/^[A-Za-z0-9_]+$/.test(u) ? 'Tên đăng nhập chỉ gồm chữ A-Z, a-z, số 0-9 và dấu _ (không dấu, không khoảng trắng, không ký tự đặc biệt).'
+  : !/[A-Z]/.test(u) ? 'Tên đăng nhập phải có ít nhất 1 chữ hoa.' : !/[0-9]/.test(u) ? 'Tên đăng nhập phải có cả chữ lẫn số.' : '';
+const passErr = p => p.length < 8 ? 'Mật khẩu tối thiểu 8 ký tự.' : p.length > 128 ? 'Mật khẩu tối đa 128 ký tự.'
+  : !/[A-Z]/.test(p) || !/[a-z]/.test(p) || !/[0-9]/.test(p) ? 'Mật khẩu phải có chữ hoa, chữ thường và số.' : '';
+let authMode = 'login', authBusy = false, sBusy = false;
+function showAuth(msg) { // hiện màn hình đăng nhập, ẩn mọi thứ khác
+  ['lobby', 'settings'].forEach(id => $(id).classList.remove('on'));
+  $('auth').classList.add('on'); $('amsg').textContent = msg || '';
+  ['apw', 'apw2', 'sold', 'snew', 'snew2'].forEach(id => $(id).value = ''); // không giữ mật khẩu trên màn hình
+  authBusy = sBusy = false;
+}
+function onAuthOk(u) {
+  authUser = u; authBusy = false; $('pname').textContent = u;
+  ['apw', 'apw2'].forEach(id => $(id).value = '');
+  $('auth').classList.remove('on'); $('lobby').classList.add('on'); $('lmsg').textContent = '';
+}
+function setMode(m) {
+  authMode = m; const reg = m === 'reg';
+  $('tLogin').classList.toggle('on', !reg); $('tReg').classList.toggle('on', reg);
+  $('apw2').style.display = $('aNote').style.display = reg ? '' : 'none';
+  $('apw').autocomplete = reg ? 'new-password' : 'current-password';
+  $('aGo').textContent = reg ? 'Tạo tài khoản' : 'Đăng nhập'; $('amsg').textContent = '';
+}
+const au = $('au');
+const fixUser = () => { const v = au.value.replace(/[^A-Za-z0-9_]/g, ''); if (v !== au.value) au.value = v; }; // lọc ký tự sai ngay khi gõ
+au.addEventListener('input', fixUser); au.addEventListener('compositionend', fixUser);
+$('tLogin').onclick = () => setMode('login');
+$('tReg').onclick = () => setMode('reg');
+function authGo() {
+  const u = au.value, p = $('apw').value, reg = authMode === 'reg', say = t => { $('amsg').textContent = t; };
+  if (authBusy) return;
+  if (!(ws && ws.readyState === 1)) return say('Đang kết nối... Hãy thử lại sau giây lát.');
+  if (reg) { const e = userErr(u) || passErr(p) || (p !== $('apw2').value ? 'Mật khẩu nhập lại không khớp.' : ''); if (e) return say(e); }
+  else if (!u || !p) return say('Hãy nhập tên đăng nhập và mật khẩu.');
+  authBusy = true; say(reg ? 'Đang tạo tài khoản...' : 'Đang đăng nhập...');
+  send({ t: reg ? 'register' : 'login', u, p });
+}
+$('aGo').onclick = authGo;
+['au', 'apw', 'apw2'].forEach(id => $(id).addEventListener('keydown', e => { if (e.key === 'Enter') authGo(); }));
+// Cài đặt (đổi mật khẩu)
+$('bSet').onclick = () => { $('suser').textContent = authUser || ''; $('smsg').textContent = ''; $('lobby').classList.remove('on'); $('settings').classList.add('on'); };
+$('sBack').onclick = () => { ['sold', 'snew', 'snew2'].forEach(id => $(id).value = ''); $('settings').classList.remove('on'); $('lobby').classList.add('on'); };
+function pwGo() {
+  const o = $('sold').value, n = $('snew').value, say = t => { $('smsg').textContent = t; };
+  if (sBusy) return;
+  if (!(ws && ws.readyState === 1)) return say('Đang kết nối... Hãy thử lại sau giây lát.');
+  const e = !o ? 'Hãy nhập mật khẩu hiện tại.' : passErr(n) || (n !== $('snew2').value ? 'Mật khẩu mới nhập lại không khớp.' : '');
+  if (e) return say(e);
+  sBusy = true; say('Đang đổi mật khẩu...');
+  send({ t: 'chpw', o, n });
+}
+$('sGo').onclick = pwGo;
+['sold', 'snew', 'snew2'].forEach(id => $(id).addEventListener('keydown', e => { if (e.key === 'Enter') pwGo(); }));
+
+// ================= MENU: CHỌN NHÂN VẬT =================
+const chg = $('chView').getContext('2d');
 let chIdx = 0;
-try { const sv = JSON.parse(localStorage.getItem('pvpProfile') || '{}'); pname.value = cleanName(sv.n); if (Number.isInteger(sv.c) && sv.c >= 0 && sv.c < NCH) chIdx = sv.c; } catch {}
-function saveProfile() { try { localStorage.setItem('pvpProfile', JSON.stringify({ n: pname.value, c: chIdx })); } catch {} }
+try { const sv = JSON.parse(localStorage.getItem('pvpProfile') || '{}'); if (Number.isInteger(sv.c) && sv.c >= 0 && sv.c < NCH) chIdx = sv.c; } catch {}
+function saveProfile() { try { localStorage.setItem('pvpProfile', JSON.stringify({ c: chIdx })); } catch {} }
 function showChar() { // xem trước nhân vật đang chọn
   chg.clearRect(0, 0, 40, 44); chg.imageSmoothingEnabled = false;
   const A = appOf(chIdx), z = A.w > 20 ? 1 : 2, w = A.w * z, h = A.h * z;
@@ -2058,13 +2156,10 @@ function showChar() { // xem trước nhân vật đang chọn
 }
 $('chL').onclick = () => { chIdx = (chIdx + NCH - 1) % NCH; showChar(); saveProfile(); };
 $('chR').onclick = () => { chIdx = (chIdx + 1) % NCH; showChar(); saveProfile(); };
-const fixName = () => { const v = cleanName(pname.value); if (v !== pname.value) pname.value = v; }; // lọc ký tự sai ngay khi gõ
-pname.addEventListener('input', fixName); pname.addEventListener('compositionend', fixName);
-function enter(t, extra) { // vào phòng kèm tên + nhân vật; không cho tên rỗng
-  const name = cleanName(pname.value);
-  if (!name) { $('lmsg').textContent = 'Hãy nhập tên hiển thị (chỉ chữ A-Z và số 0-9).'; pname.focus(); return; }
-  pname.value = name; saveProfile();
-  send({ t, name, ch: chIdx, ...extra });
+function enter(t, extra) { // vào phòng bằng tài khoản đang đăng nhập (tên lấy từ server) + kiểu nhân vật
+  if (!authUser) return showAuth('Hãy đăng nhập để chơi.');
+  saveProfile();
+  send({ t, ch: chIdx, ...extra });
 }
 $('bQuick').onclick = () => enter('quick');
 $('bCreate').onclick = () => enter('create');
