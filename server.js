@@ -38,11 +38,11 @@ const KK_DMG = 8, KK_CD = 5000, KK_SPEED = FIREBALL_SPEED * 13 / 10, KK_GAP_STEP
 // Sau khi kết thúc, đường bay còn được gửi thêm HT_LINGER ms (đồng hồ mô phỏng) để client vẽ nốt điểm kết thúc và vệt máu mờ dần (HT_TRAIL ms).
 const HT_DMG = 20, HT_CD = 8000, HT_SPEED = FIREBALL_SPEED, HT_TURN_STEPS = 30, HT_LIFE_STEPS = 300, HT_HALFW = 8, HT_WALL = 12, HT_TRAIL = 900, HT_LINGER = HT_TRAIL + 400;
 // Tuyết Tẫn Phá Thiên (Nguyên Tố > Băng): kỹ năng kéo-để-ngắm. Bấm nút = triệu hồi nỏ băng và vào chế độ ngắm (đứng yên, server chặn đi lại / lướt / dịch chuyển), thả ra = bắn NGAY một mũi tên băng.
-// Tên bay thẳng đúng hướng ngắm lúc thả, tốc độ đúng gấp 4 lần Huyết Tiễn (TT_SPEED = HT_SPEED * 4), không đổi hướng, biến mất ngay khi trúng người hoặc chạm tường (HT_WALL, cùng tường với Huyết Tiễn).
-// Vùng trúng hẹp và dài: đoạn thẳng từ đuôi (TT_TAIL sau đầu tên) tới đầu tên, nửa bề rộng TT_HALFW; mỗi bước quét cả đoạn tên đi qua nên không xuyên người dù bay rất nhanh. Sát thương 35, hồi chiêu 15 giây (tính lúc bắn, huỷ ngắm thì không tốn).
-// Trúng người (không bị Khí Thuẫn chặn) thì sinh một "băng giam" TT_TRAP_MS: CHỈ là hiệu ứng hình ảnh (khối băng + gai băng quanh mục tiêu), không khống chế hay đổi sát thương. Server gửi đường bay + hiệu ứng lặp trong các gói để mọi máy tự vẽ giống nhau, mỗi mã chỉ phát một lần.
+// Tên bay thẳng đúng hướng ngắm lúc thả, tốc độ đúng gấp 4,8 lần Huyết Tiễn (nhanh hơn 20% so với mức 4 lần cũ: TT_SPEED = HT_SPEED * 24 / 5), không đổi hướng, biến mất ngay khi trúng người hoặc chạm tường (HT_WALL, cùng tường với Huyết Tiễn).
+// Vùng trúng hẹp và dài: đoạn thẳng từ đuôi (TT_TAIL sau đầu tên) tới đầu tên, nửa bề rộng TT_HALFW; mỗi bước quét cả đoạn tên đi qua nên không xuyên người dù bay rất nhanh. Sát thương 45, hồi chiêu 15 giây (tính lúc bắn, huỷ ngắm thì không tốn).
+// Trúng người (không bị Khí Thuẫn chặn) thì sinh một "băng giam" TT_TRAP_MS (khối băng + gai băng quanh mục tiêu) và mục tiêu bị đóng băng thật đúng bằng thời gian đó: không đi lại, lướt, đánh thường hay dùng kỹ năng được. Server gửi đường bay + hiệu ứng lặp trong các gói để mọi máy tự vẽ giống nhau, mỗi mã chỉ phát một lần.
 // Ngắm bị huỷ (không bắn, không hồi chiêu) khi: chết, choáng, bị băng, bị đẩy lùi, đổi trang bị, hoặc mất lệnh từ client quá TT_AIM_TIMEOUT ms.
-const TT_DMG = 35, TT_CD = 15000, TT_SPEED = HT_SPEED * 4, TT_HALFW = 5, TT_TAIL = 48, TT_LIFE_STEPS = 120, TT_TRAIL = 450, TT_LINGER = TT_TRAIL + 400, TT_TRAP_MS = 1500, TT_TRAP_LINGER = TT_TRAP_MS + 500, TT_AIM_TIMEOUT = 2000;
+const TT_DMG = 45, TT_CD = 15000, TT_SPEED = HT_SPEED * 24 / 5, TT_HALFW = 5, TT_TAIL = 48, TT_LIFE_STEPS = 120, TT_TRAIL = 450, TT_LINGER = TT_TRAIL + 400, TT_TRAP_MS = 1500, TT_TRAP_LINGER = TT_TRAP_MS + 500, TT_AIM_TIMEOUT = 2000;
 // Khí Thuẫn: một lớp khiên khí (buff 'khi_thuan'), tồn tại KT_MS, hồi chiêu KT_CD. Chặn trọn ĐÚNG MỘT lần sát thương (mọi đòn đi qua dmg()) rồi nổ ngay.
 // Vụ nổ tức thời, không gây sát thương: đối thủ trong bán kính KT_R bị đẩy ra KT_KB đơn vị (qua KT_KB_STEPS bước mô phỏng = 200ms, nhanh lúc đầu rồi chậm dần) và bị choáng STUN_MS.
 // Dùng lại khi khiên còn: làm mới thời gian của đúng lớp khiên đó (quy ước chung của applyFx: không cộng dồn).
@@ -65,7 +65,7 @@ const SK = {
   khongkiem: { name: 'Khống Kiếm', cd: KK_CD, desc: 'Phóng lần lượt các Kiếm Ảnh đang xoay quanh bạn về phía đối thủ, mỗi 0,3 giây một thanh. Kiếm bay thẳng, không đuổi theo, mỗi thanh gây 8 sát thương. Cần có Kiếm Ảnh mới dùng được. Hồi chiêu 5 giây.' },
   huyettien: { name: 'Huyết Tiễn', cd: HT_CD, desc: 'Bắn mũi tên máu về phía đối thủ. Cứ 0,5 giây tên đổi hướng một lần theo vị trí mới nhất của đối thủ, giữa hai lần bay thẳng. Trúng gây 20 sát thương. Tồn tại 5 giây, chạm tường thì biến mất. Hồi chiêu 8 giây.' },
   khithuan: { name: 'Khí Thuẫn', cd: KT_CD, desc: 'Tạo khiên khí trong 45 giây, chặn trọn 1 lần sát thương rồi phát nổ: đẩy lùi và làm choáng đối thủ ở gần trong 1,5 giây. Không cộng dồn, dùng lại thì làm mới thời gian. Hồi chiêu 30 giây.' },
-  tuyettan: { name: 'Tuyết Tẫn Phá Thiên', cd: TT_CD, desc: 'Giữ nút để triệu hồi nỏ băng và kéo để ngắm (lúc ngắm đứng yên), thả ra để bắn một mũi tên băng cực nhanh bay thẳng, nhanh gấp 4 lần Huyết Tiễn. Trúng người gây 35 sát thương và đóng băng bao bọc bằng gai băng; chạm tường thì biến mất. Hồi chiêu 15 giây.' },
+  tuyettan: { name: 'Tuyết Tẫn Phá Thiên', cd: TT_CD, desc: 'Giữ nút để triệu hồi nỏ băng và kéo để ngắm (lúc ngắm đứng yên), thả ra để bắn một mũi tên băng cực nhanh bay thẳng, nhanh gấp 4,8 lần Huyết Tiễn. Trúng người gây 45 sát thương và đóng băng đối thủ trong 1,5 giây (không đi lại hay dùng kỹ năng được), bao bọc bằng gai băng; chạm tường thì biến mất. Hồi chiêu 15 giây.' },
   tamkhi:   { name: 'Tam Khí Quy Lai', cd: 15000, desc: 'Hồi ngay 50 HP, sau đó mất dần 6 HP mỗi 1,5 giây (tổng mất tối đa 60 HP, không tự gây chết). Tăng 50% sát thương gây ra trong 7 giây. Hồi chiêu 15 giây.' }
 };
 
@@ -125,7 +125,7 @@ function mkRoom(pub) {
 }
 function spawn(p) {
   const s = p.home || SPAWN[p.i];
-  p.x = s.x; p.y = s.y; p.hp = MAXHP; p.frozen = 0; p.dead = 0; p.dash = null; p.tp = null; p.mx = p.my = 0; p.next = null; p.fx = []; p.swords = []; p.kk = null; p.kb = null; p.ttAim = false;
+  p.x = s.x; p.y = s.y; p.hp = MAXHP; p.frozen = 0; p.iceFz = 0; p.dead = 0; p.dash = null; p.tp = null; p.mx = p.my = 0; p.next = null; p.fx = []; p.swords = []; p.kk = null; p.kb = null; p.ttAim = false;
 }
 function join(ws, room, prof) {
   const i = room.players.length;
@@ -231,7 +231,7 @@ function dmg(room, p, v, k, src) {   // k: loại đòn, để client chọn đ�
   if (v !== base) ev.b = base;
   room.ev.push(ev);
   if (p.hp === 0 && p.dummy) return setDummy(p, false); // hình nộm Active hết máu: về chế độ thường ngay, không có thời gian chết
-  if (p.hp === 0) { p.dead = Date.now() + RESPAWN; p.frozen = 0; p.mx = p.my = 0; p.dash = null; p.tp = null; p.fx = []; p.swords = []; p.kk = null; p.kb = null; p.ttAim = false; }
+  if (p.hp === 0) { p.dead = Date.now() + RESPAWN; p.frozen = 0; p.iceFz = 0; p.mx = p.my = 0; p.dash = null; p.tp = null; p.fx = []; p.swords = []; p.kk = null; p.kb = null; p.ttAim = false; }
 }
 function dSeg(px, py, x1, y1, x2, y2) {
   const vx = x2 - x1, vy = y2 - y1, l2 = vx * vx + vy * vy;
@@ -446,7 +446,13 @@ function ttFly(room, b, dt) {
     const t = room.simT - STEP * (1 - u * f), now = Date.now();
     const shielded = q.fx.some(e => e.id === 'khi_thuan' && now < e.end); // Khí Thuẫn chặn trọn đòn: không băng giam
     dmg(room, q, TT_DMG, 'tt', b.o);
-    if (!shielded) room.traps.push({ id: room.nextId++, i: q.i, t });
+    if (!shielded) {
+      room.traps.push({ id: room.nextId++, i: q.i, t });
+      if (!q.dead) { // đòn kết liễu thì không đóng băng người đã chết
+        q.frozen = Math.max(q.frozen, now + TT_TRAP_MS); // đóng băng thật, dài đúng bằng hiệu ứng băng giam; không rút ngắn lần đóng băng dài hơn đang có
+        q.dash = null; q.tp = null; q.ttAim = false;     // ngắt ngay lướt / dịch chuyển / ngắm đang dở
+      }
+    }
     return ttEnd(room, b, t, 'hit');
   }
   if (f < 1) return ttEnd(room, b, room.simT - STEP * (1 - f), 'wall');
@@ -467,7 +473,10 @@ function cast(room, p, id, m) {
   } else if (id === 'ice') {
     room.zones.push({ k: 'ice', o: p, x: p.x, y: p.y, r: 150, end: now + 800 });
     room.players.forEach(q => {
-      if (q !== p && !q.dead && Math.hypot(q.x - p.x, q.y - p.y) <= 150 + R) q.frozen = now + 3000;
+      if (q !== p && !q.dead && Math.hypot(q.x - p.x, q.y - p.y) <= 150 + R) {
+        q.frozen = now + 3000;
+        q.iceFz = q.frozen; // riêng Băng Tỏa: client chỉ vẽ bông tuyết + số giây cho lần đóng băng này
+      }
     });
   } else if (id === 'vitality') {
     const h = Math.min(30, MAXHP - p.hp);
@@ -499,7 +508,7 @@ function cast(room, p, id, m) {
 // Bật / tắt chế độ Active. Cả hai chiều đều đặt lại sạch: đầy máu, hết hiệu ứng. Tắt (hoặc hết máu) thì đưa về chỗ cũ.
 function setDummy(d, on) {
   d.active = on; d.hp = DUM_HP;
-  d.frozen = 0; d.fx = []; d.kb = null; d.atkAt = Date.now() + DUM_ATK_MS;
+  d.frozen = 0; d.iceFz = 0; d.fx = []; d.kb = null; d.atkAt = Date.now() + DUM_ATK_MS;
   if (!on) { d.x = d.home.x; d.y = d.home.y; d.dx = -1; d.dy = 0; d.tj = (d.tj | 0) + 1; } // tj: client nhảy thẳng, không trượt
 }
 // Một bước của hình nộm đang Active: đuổi theo người chơi rồi đánh. Bị đẩy / choáng / đóng băng thì chịu như người thường.
@@ -608,7 +617,8 @@ function snapshot(room) {
       mv: p.mv || null, mc: p.mv ? Math.max(0, (p.cdAt[p.mv] || 0) - now) : 0,  // Thân Pháp đang trang bị (thay Lướt) + hồi chiêu còn lại (ms)
       tj: p.tj | 0, tl: p.tp ? (p.tp.pts.length - p.tp.n - 1) * TP_HOP_STEPS + Math.max(0, p.tp.wait) : 0,  // dịch chuyển: số lần đã nhảy (để client không nội suy qua chỗ nhảy), số bước còn lại
       dx: +p.dx.toFixed(2), dy: +p.dy.toFixed(2),
-      fz: Math.max(0, p.frozen - now),
+      fz: Math.max(0, p.frozen - now),   // đóng băng còn lại (ms), mọi nguồn
+      fi: Math.max(0, (p.iceFz || 0) - now),   // phần đóng băng của Băng Tỏa (chỉ để vẽ bông tuyết)
       st: Math.round(stunLeft(p, now)),   // choáng còn lại (ms)
       rs: p.dead ? Math.max(0, p.dead - now) : 0,
       sk: p.sk,
