@@ -13,7 +13,7 @@ const SPAWN = [{ x: 150, y: 350 }, { x: 1050, y: 350 }];
 const PVE_SPAWN = { x: 350, y: 350 }, PVE_DUMMY = { x: W / 2, y: H / 2 }, PVE_CHEST = { x: 600, y: 130 };
 // Lướt (dash): đi nhanh DASH_DIST đơn vị trong DASH_STEPS bước mô phỏng (9 bước = 150ms), hồi chiêu đúng 3 giây
 const DASH_DIST = 200, DASH_STEPS = 9, DASH_CD = 3000;
-const NAME_MAX = 12, CHAR_COUNT = 7; // tên tối đa 12 ký tự; số kiểu nhân vật (khớp với client)
+const NAME_MAX = 12, CHAR_COUNT = 10; // tên tối đa 12 ký tự; số kiểu nhân vật (khớp với client)
 // Lôi Trạch: đánh xuống vùng mặt đất do người chơi chọn. Sát thương 35; bán kính vùng (= nửa bề rộng 75 của tia cũ) và tầm 450 (= độ dài tia cũ) giữ nguyên.
 // Tia sét rơi sau THUNDER_DELAY ms (đủ để thấy tia giáng xuống và là lúc tính sát thương); hiệu ứng kéo dài tổng cộng THUNDER_MS.
 // Nhanh hơn trước một chút: delay 300 -> 220 ms, tổng 700 -> 600 ms (client đọc cả hai qua gói 'hello').
@@ -374,6 +374,7 @@ function mkRoom(pub, ranked) {
   do { c = String(1000 + Math.floor(Math.random() * 9000)); } while (rooms.has(c));
   const r = { code: c, pub, host: '', players: [], proj: [], htEnd: [], ttEnd: [], traps: [], blasts: [], zones: [], fx: [], ev: [], acc: 0, steps: 0, simT: 0, nextId: 1, chest: CHEST };
   // rk: trạng thái trận Ranked. phase: wait (chờ đủ 2 người) -> ready (kiểm tra sẵn sàng) -> safe (khu an toàn 60s) -> round <-> between (nghỉ giữa vòng) -> over
+  if (!ranked) r.sc = [0, 0]; // Phòng thường: tỉ số [người 0, người 1] (mỗi lần hạ gục +1; vượt 99 thì về 0-0). Ranked có bảng điểm vòng riêng (rk).
   if (ranked) r.rk = { phase: 'wait', score: [0, 0], round: 0, left: 0, w: -1, grace: [RK_GRACE_MS, RK_GRACE_MS], users: [], id: '', clear: false };
   rooms.set(c, r);
   return r;
@@ -400,7 +401,7 @@ function join(ws, room, prof) {
 // Phòng tập: 1 người chơi + 1 hình nộm. Hình nộm nằm ở ô người chơi thứ 2 để dùng lại toàn bộ hệ thống chiến đấu.
 function joinPve(ws, prof) {
   const room = mkRoom(false);
-  room.chest = PVE_CHEST;
+  room.chest = PVE_CHEST; room.sc = null; // Phòng tập: không tính điểm
   const mk = (i, sock, home, pr) => ({ ws: sock, i, home, x: 0, y: 0, hp: MAXHP, dx: i ? -1 : 1, dy: 0, mx: 0, my: 0,
     frozen: 0, dead: 0, sk: [...DEFAULT_SK], cdAt: {}, atkAt: 0, next: null, ack: 0, age: 0, inAt: Date.now(),
     name: pr.name, ch: pr.ch, dash: null, dashAt: 0, dashId: 0, swords: [] });
@@ -644,15 +645,17 @@ function heal(room, p, v, k) {                    // hồi tối đa v, không v
   return h;
 }
 // src: người gây sát thương (để áp hệ số buff/debuff). ev.v = sát thương thật, ev.b = sát thương gốc (chỉ gửi khi khác nhau; client dùng b để chọn hiệu ứng trúng đòn)
+function scoreKill(room, w) { if (++room.sc[w] > 99) room.sc = [0, 0]; } // quá 99 thì reset 0-0
 function dmg(room, p, v, k, src) {   // k: loại đòn, để client chọn đúng hiệu ứng
   if (room.rk && room.rk.phase !== 'round') return;   // Ranked: chỉ gây sát thương trong vòng đấu (không phải Khu an toàn / giờ nghỉ / đã xong trận)
   if (ktAbsorb(room, p)) return;      // Khí Thuẫn: không mất máu, không hiện số
-  const base = v;
+  const base = v, was = p.hp;
   if (src) v = Math.round(v * outMul(src, Date.now()));
   if (!p.dummy || p.active) p.hp = Math.max(0, p.hp - v); // hình nộm ở chế độ thường bất tử: chỉ hiện số sát thương
   const ev = { x: p.x, y: p.y - R, v, c: 'd', k };
   if (v !== base) ev.b = base;
   room.ev.push(ev);
+  if (p.hp === 0 && was > 0 && room.sc && !p.dummy) scoreKill(room, 1 - p.i); // phòng thường: hạ gục = +1 cho đối thủ
   if (p.hp === 0 && p.dummy) return setDummy(p, false); // hình nộm Active hết máu: về chế độ thường ngay, không có thời gian chết
   if (p.hp === 0) { p.dead = Date.now() + (room.rk ? RK_BREAK_STEPS * STEP : RESPAWN); p.frozen = 0; p.iceFz = 0; p.mx = p.my = 0; p.dash = null; p.tp = null; p.fx = []; p.swords = []; p.kk = null; p.kb = null; p.ttAim = false; if (room.rk) rkKill(room, p); }
 }
@@ -1066,6 +1069,7 @@ function snapshot(room) {
     z: room.zones.map(z => ({ k: z.k, o: z.o.i, x: z.x, y: z.y, r: z.r, l: z.end - now })),
     f: room.fx,
     ev: room.ev,
+    sc: room.sc || undefined,   // phòng thường: tỉ số [người 0, người 1] cho bảng điểm cạnh rương
     // Ranked: ph = s (khu an toàn) / r (đang đấu) / b (nghỉ giữa vòng); sc = số vòng thắng; rd = vòng hiện tại (hoặc vừa xong); l = ms còn lại của pha; w = người thắng vòng vừa xong; dc = ms còn lại để nối lại (0 = đang kết nối)
     rk: room.rk ? { ph: room.rk.phase === 'safe' ? 's' : room.rk.phase === 'between' ? 'b' : 'r', sc: room.rk.score, rd: room.rk.round, l: Math.round(room.rk.left * STEP), w: room.rk.w, dc: [0, 0] } : undefined
   };
