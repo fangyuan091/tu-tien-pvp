@@ -45,11 +45,7 @@ body.kb #ctrl button .kh{display:block}
 #ctrl button.tgt.tt{filter:brightness(1.3) drop-shadow(0 0 8px #6ad8ff)}
 #tgtHint.tt{top:auto;bottom:14px;background:rgba(14,70,110,.9);box-shadow:0 0 0 2px #6ad8ff;color:#e8fbff}
 #ctrl button canvas{width:100%;height:100%;display:block;pointer-events:none}
-#ctrl #atk{right:178px;bottom:6px;width:88px;height:88px}
-#aim{position:absolute;right:16px;bottom:16px;width:136px;height:136px;border-radius:50%;pointer-events:auto;touch-action:none;opacity:.85}
-#aim canvas{position:absolute;pointer-events:none}
-#ab{left:0;top:0;width:136px;height:136px}
-#aknob{left:40px;top:40px;width:56px;height:56px}
+#ctrl #atk{right:20px;bottom:20px;width:128px;height:128px}
 .ct{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:28px;color:#fff;pointer-events:none;text-shadow:2px 0 #000,-2px 0 #000,0 2px #000,0 -2px #000}
 #info{position:fixed;left:calc(10px + env(safe-area-inset-left));top:18px;font-size:12px;opacity:.85;pointer-events:none}
 #exitBtn{position:fixed;left:calc(10px + env(safe-area-inset-left));top:38px;display:none;z-index:3!important;padding:7px 12px;font-size:12px;opacity:.9}
@@ -148,7 +144,6 @@ button:disabled{opacity:.4}
   <div id="rkHud" class="sh"></div>
   <div id="rkBanner" class="sh"></div>
   <div id="ctrl">
-    <div id="aim"><canvas id="ab" width="34" height="34"></canvas><canvas id="aknob" width="14" height="14"></canvas></div>
     <button id="atk"><canvas id="atkc" width="21" height="21"></canvas></button>
   </div>
 </div>
@@ -431,7 +426,7 @@ function viewState(now, dt) {
 // tj đổi giữa hai gói = vừa dịch chuyển: nhảy thẳng, không nội suy (không trượt)
 function lerpPos(p, q, k) { return (p.tj | 0) !== (q.tj | 0) || Math.hypot(q.x - p.x, q.y - p.y) > 150 ? (k < 1 ? p : q) : { x: p.x + (q.x - p.x) * k, y: p.y + (q.y - p.y) * k }; }
 
-// ================= HAI JOYSTICK: trái di chuyển, phải ngắm =================
+// ================= JOYSTICK TRÁI di chuyển (cần ngắm bên phải đã bỏ: nút đánh thường to thay vào chỗ đó; hướng ngắm theo hướng đi / chuột) =================
 const AIM_KEEP = 2000; // thả cần ngắm vẫn giữ hướng thêm 2 giây để kịp bấm chiêu
 const aim = { x: 1, y: 0, held: false, until: 0, sx: 0, sy: 0 };
 function updateAim(now) {
@@ -483,18 +478,7 @@ const stopMove = makeStick(mzone, e => {
   flushInput();
 }, () => { joyHeld = false; joy.classList.remove('on'); mx = my = 0; kn.style.transform = ''; homeJoy(); flushInput(true); });
 
-const aimEl = $('aim'), akn = $('aknob');
-const stopAim = makeStick(aimEl, () => { aim.held = true; aim.sx = aim.sy = 0; aim.until = 0; }, e => {
-  const r = aimEl.getBoundingClientRect(), v = stickVec(e, r.left + r.width / 2, r.top + r.height / 2, r.width / 2);
-  if (v.n > .2) { const n = Math.hypot(v.x, v.y); aim.sx = v.x / n; aim.sy = v.y / n; }
-  akn.style.transform = `translate(${v.x * 44}px,${v.y * 44}px)`;
-  flushInput();
-}, () => {
-  if (aim.sx || aim.sy) aim.until = performance.now() + AIM_KEEP;
-  aim.held = false; aim.sx = aim.sy = 0; akn.style.transform = '';
-});
-
-function releaseAll() { thEnd(); ttEnd(true); stopMove(); stopAim(); mx = my = 0; aim.held = false; aim.until = 0; flushInput(true); }
+function releaseAll() { thEnd(); ttEnd(true); stopMove(); mx = my = 0; aim.held = false; aim.until = 0; flushInput(true); }
 addEventListener('blur', releaseAll);
 addEventListener('pagehide', releaseAll);
 document.addEventListener('visibilitychange', () => { if (document.hidden) releaseAll(); });
@@ -634,14 +618,6 @@ function drawAtkBtn() {
   [[21, 2], [21, 39], [2, 21], [39, 21]].forEach(([x, y]) => px(x - 1, y, '#e8dcc0', 3, 2));
   g = $('knob').getContext('2d'); L = g;
   g.fillStyle = '#000'; btnDisc(g, 17, 0); g.fill(); g.fillStyle = '#d8c7a3'; btnDisc(g, 17, 1); g.fill(); px(5, 3, '#fff', 6, 1); px(5, 13, '#a8946c', 8, 1);
-  // cần ngắm (viền đỏ + tâm ngắm)
-  g = $('ab').getContext('2d'); L = g;
-  g.fillStyle = 'rgba(0,0,0,.55)'; btnDisc(g, 34, 0); g.fill(); g.fillStyle = 'rgba(190,80,50,.55)'; btnDisc(g, 34, 1); g.fill();
-  g.fillStyle = 'rgba(30,20,14,.6)'; btnDisc(g, 34, 3); g.fill();
-  [[16, 4, 2, 4], [16, 26, 2, 4], [4, 16, 4, 2], [26, 16, 4, 2]].forEach(([x, y, w, h]) => px(x, y, '#ffb09a', w, h));
-  g = $('aknob').getContext('2d'); L = g;
-  g.fillStyle = '#000'; btnDisc(g, 14, 0); g.fill(); g.fillStyle = '#e8704a'; btnDisc(g, 14, 1); g.fill();
-  px(6, 3, '#fff', 2, 3); px(6, 8, '#fff', 2, 3); px(3, 6, '#fff', 3, 2); px(8, 6, '#fff', 3, 2);
   L = lc;
 })();
 function iconCanvas(id) { const c = document.createElement('canvas'); c.width = c.height = 7; L = c.getContext('2d'); drawMap(ICON[id], PAL, 0, 0); L = lc; return c; }
