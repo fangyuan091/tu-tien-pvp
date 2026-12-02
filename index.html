@@ -676,17 +676,17 @@ const dashBtn = (() => {
   return { b, g: b.firstChild.getContext('2d'), ct: b.lastChild, key: '', cd: false };
 })();
 // ================= BÀN PHÍM + CHUỘT (PC) =================
-// W/A/S/D = đi lên / trái / xuống (lùi) / phải · Q = lướt · 1 2 3 4 = ô kỹ năng 1-4 · E = ô kỹ năng 5 · Space = đánh thường.
+// W/A/S/D = đi lên / trái / xuống (lùi) / phải · Q = lướt · Z X C V = ô kỹ năng 1-4 · E = ô kỹ năng 5 · Space = đánh thường.
 // Không thêm luật chơi mới: phím chỉ "bấm" đúng các nút trên màn hình (sự kiện con trỏ giả), nên hồi chiêu, chặn khi choáng / băng / chết, đồng bộ server và ngắm đều giữ nguyên.
 // Kỹ năng kéo-để-ngắm (Lôi Trạch, Tuyết Tẫn Phá Thiên): BẤM phím để vào chế độ ngắm, di chuột để chọn hướng / vùng, NHẤP CHUỘT TRÁI để khai triển. Hủy ngắm: Esc, chuột phải hoặc bấm lại phím đó (không bắn, không tốn hồi chiêu).
 // Hướng ngắm của các chiêu khác theo con trỏ chuột (từ nhân vật tới con trỏ) sau khi bạn bấm phím đầu tiên; chưa có chuột thì dùng hướng đi như cũ. Joystick cảm ứng / chuột vẫn dùng được song song.
 const KB_MOVE = { KeyW: [0, -1], KeyS: [0, 1], KeyA: [-1, 0], KeyD: [1, 0] };
-const KB_SKILL = { Digit1: 0, Digit2: 1, Digit3: 2, Digit4: 3, Numpad1: 0, Numpad2: 1, Numpad3: 2, Numpad4: 3, KeyE: 4 };
+const KB_SKILL = { KeyZ: 0, KeyX: 1, KeyC: 2, KeyV: 3, KeyE: 4 };
 const KB_ID = 9001; // mã con trỏ giả (không trùng con trỏ thật)
 const kbKeys = new Set();
 let kbView = null, kbMouse = null, kbDrag = null, kbUsed = false, kbAtkAt = 0;
 function kbLabel(b, t) { const i = document.createElement('i'); i.className = 'kh'; i.textContent = t; b.appendChild(i); }
-skBtn.forEach((o, k) => kbLabel(o.b, k < 4 ? String(k + 1) : 'E'));
+skBtn.forEach((o, k) => kbLabel(o.b, 'ZXCVE'[k]));
 kbLabel(dashBtn.b, 'Q'); kbLabel($('atk'), 'Spc');
 const kbChestOpen = () => $('chest').classList.contains('on');
 function kbUse() { if (!kbUsed) { kbUsed = true; document.body.classList.add('kb'); } }
