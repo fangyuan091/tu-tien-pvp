@@ -52,6 +52,12 @@ const KT_MS = 45000, KT_CD = 30000, KT_R = 180, KT_KB = 160, KT_KB_STEPS = 12, S
 // và khi đối thủ trong khoảng DUM_REACH thì đánh thường gây DUM_DMG sát thương mỗi DUM_ATK_MS (lần đầu cũng chờ ngần đó sau khi bật). Hết máu thì về lại chế độ thường ngay.
 const DUM_RANGE = 110, DUM_HP = 100, DUM_DMG = 1, DUM_SPEED = 150, DUM_STOP = 60, DUM_REACH = 80, DUM_ATK_MS = 1000;
 const POISON_HITS_OWNER = false; // Độc Địa có gây sát thương cho chính người dùng không
+// ---- Ranked PvP (server quyết định toàn bộ: phòng, trạng thái trận, kết quả vòng, điểm) ----
+// Power Rating: mỗi tài khoản bắt đầu RATING_START điểm, tối thiểu 0. Thắng 2-0: +2, thắng 2-1: +1, thua 0-2: -2, thua 1-2: -1. Trận thường không bao giờ đổi điểm.
+// Khu an toàn chỉ có MỘT lần đầu trận (RK_SAFE_STEPS bước mô phỏng = 60 giây). Hết mỗi vòng nghỉ RK_BREAK_STEPS bước (3 giây) rồi hồi phục + về điểm xuất phát.
+// Mất kết nối: trận tạm dừng (đồng hồ tính theo bước mô phỏng nên cũng dừng), mỗi người có tổng RK_GRACE_MS để nối lại (đăng nhập lại hoặc dùng mã nối lại tự động). Hết quỹ thời gian / bấm thoát = xử thua.
+const RATING_START = 100, RK_WINS = 2, RK_SAFE_STEPS = 3600, RK_BREAK_STEPS = 180, RK_GRACE_MS = 30000, LB_TOP = 50;
+const ratingOf = a => Number.isFinite(a && a.r) ? a.r : RATING_START;
 const DEFAULT_SK = ['thunder', 'fireball', 'ice', 'vitality', 'wind'];
 const SK = {
   thunder:  { name: 'Lôi Trạch', desc: 'Giữ nút rồi kéo để chọn vùng, thả ra để sét giáng xuống vùng đó (trong tầm 450). Sát thương 35.' },
@@ -134,19 +140,37 @@ function saveFile(accounts) {
 //   init() · get(u) -> {s,h} hoặc undefined · create(u, rec) -> true nếu tạo được, false nếu tên đã có · setPw(u, {s,h,pc})
 function fileStore() {
   const accounts = loadAccounts();
+  const matchDone = new Set();   // mã các trận đã tính điểm (chống tính trùng trong cùng một lần chạy server)
   return {
     kind: 'file',
     async init() { console.log('Tài khoản: ' + accounts.size + ' — lưu bằng FILE tại ' + ACC_FILE + ' (chỉ để chạy thử; trên Render hãy dùng DATABASE_URL)'); },
     async get(u) { return accounts.get(u); },
     async create(u, rec) {
       if (accounts.has(u)) return false;           // kiểm tra + thêm xảy ra liền nhau (không có await xen giữa) nên không bị trùng
-      accounts.set(u, rec);
+      accounts.set(u, { ...rec, r: RATING_START });
       try { await saveFile(accounts); } catch (e) { accounts.delete(u); throw e; }
       return true;
     },
     async setPw(u, rec) {
       const old = accounts.get(u); accounts.set(u, { ...old, ...rec });
       try { await saveFile(accounts); } catch (e) { accounts.set(u, old); throw e; }
+    },
+    async rating(u) { const a = accounts.get(u); return a ? ratingOf(a) : null; },
+    async top(n) {
+      return [...accounts.entries()].map(([u, a]) => ({ u, r: ratingOf(a), c: a.c || 0 }))
+        .sort((x, y) => y.r - x.r || x.c - y.c || (x.u < y.u ? -1 : 1)).slice(0, n).map(x => [x.u, x.r]);
+    },
+    async rank(u) { const a = accounts.get(u); if (!a) return null; const r = ratingOf(a); let n = 1; for (const b of accounts.values()) if (ratingOf(b) > r) n++; return n; },
+    // Ghi kết quả một trận Ranked đúng MỘT lần: trả về { w, l } = điểm mới của người thắng / thua, hoặc null nếu mã trận đã được tính
+    async record(rec) {
+      if (matchDone.has(rec.id)) return null;
+      const aw = accounts.get(rec.w), al = accounts.get(rec.l);
+      if (!aw || !al) throw new Error('Thiếu tài khoản');
+      const ow = aw.r, ol = al.r;
+      aw.r = Math.max(0, ratingOf(aw) + rec.dw); al.r = Math.max(0, ratingOf(al) + rec.dl);
+      try { await saveFile(accounts); } catch (e) { aw.r = ow; al.r = ol; throw e; }
+      matchDone.add(rec.id);
+      return { w: aw.r, l: al.r };
     }
   };
 }
@@ -163,6 +187,9 @@ function pgStore(url) {
     kind: 'postgres',
     async init() {
       await q('CREATE TABLE IF NOT EXISTS accounts (username TEXT PRIMARY KEY, salt TEXT NOT NULL, hash TEXT NOT NULL, created BIGINT NOT NULL, pw_changed BIGINT)');
+      await q('ALTER TABLE accounts ADD COLUMN IF NOT EXISTS rating INTEGER NOT NULL DEFAULT ' + RATING_START);   // tài khoản cũ tự có 100 điểm
+      await q('CREATE INDEX IF NOT EXISTS accounts_rating_idx ON accounts (rating DESC)');
+      await q('CREATE TABLE IF NOT EXISTS ranked_matches (id TEXT PRIMARY KEY, winner TEXT NOT NULL, loser TEXT NOT NULL, w_score INTEGER NOT NULL, l_score INTEGER NOT NULL, w_delta INTEGER NOT NULL, l_delta INTEGER NOT NULL, ts BIGINT NOT NULL)');
       const r = await q('SELECT count(*) AS n FROM accounts');
       console.log('Tài khoản: ' + r.rows[0].n + ' — lưu bằng POSTGRES (DATABASE_URL)');
     },
@@ -174,7 +201,31 @@ function pgStore(url) {
       const r = await q('INSERT INTO accounts (username, salt, hash, created) VALUES ($1, $2, $3, $4) ON CONFLICT (username) DO NOTHING', [u, rec.s, rec.h, rec.c]);
       return r.rowCount === 1;
     },
-    async setPw(u, rec) { await q('UPDATE accounts SET salt = $2, hash = $3, pw_changed = $4 WHERE username = $1', [u, rec.s, rec.h, rec.pc]); }
+    async setPw(u, rec) { await q('UPDATE accounts SET salt = $2, hash = $3, pw_changed = $4 WHERE username = $1', [u, rec.s, rec.h, rec.pc]); },
+    async rating(u) { const r = await q('SELECT rating FROM accounts WHERE username = $1', [u]); return r.rows[0] ? r.rows[0].rating : null; },
+    async top(n) { const r = await q('SELECT username, rating FROM accounts ORDER BY rating DESC, created ASC, username ASC LIMIT $1', [n]); return r.rows.map(x => [x.username, x.rating]); },
+    async rank(u) {
+      const r = await q('SELECT count(*) + 1 AS n FROM accounts WHERE rating > (SELECT rating FROM accounts WHERE username = $1)', [u]);
+      return (await this.rating(u)) === null ? null : Number(r.rows[0].n);
+    },
+    // Một giao dịch: bảng ranked_matches (khóa chính = mã trận) chặn tính điểm hai lần, kể cả khi server khởi động lại giữa chừng
+    async record(rec) {
+      const c = await pool.connect();
+      try {
+        await c.query('BEGIN');
+        const ins = await c.query('INSERT INTO ranked_matches (id, winner, loser, w_score, l_score, w_delta, l_delta, ts) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (id) DO NOTHING', [rec.id, rec.w, rec.l, rec.sw, rec.sl, rec.dw, rec.dl, rec.ts]);
+        if (ins.rowCount === 0) { await c.query('ROLLBACK'); return null; }
+        const out = {};
+        for (const [u, d, k] of [[rec.w, rec.dw, 'w'], [rec.l, rec.dl, 'l']].sort((a, b) => a[0] < b[0] ? -1 : 1)) { // cập nhật theo thứ tự tên để không bị khóa chéo
+          const r = await c.query('UPDATE accounts SET rating = GREATEST(0, rating + $2) WHERE username = $1 RETURNING rating', [u, d]);
+          if (!r.rows[0]) throw new Error('Thiếu tài khoản');
+          out[k] = r.rows[0].rating;
+        }
+        await c.query('COMMIT');
+        return out;
+      } catch (e) { try { await c.query('ROLLBACK'); } catch {} throw e; }
+      finally { c.release(); }
+    }
   };
 }
 const store = process.env.DATABASE_URL ? pgStore(process.env.DATABASE_URL) : fileStore();
@@ -223,12 +274,29 @@ function clientIp(req) {
 }
 // Mỗi tài khoản chỉ có MỘT phiên: đăng nhập mới đẩy phiên cũ ra
 const sessions = new Map(); // tên đăng nhập -> ws
-function startSession(ws, u) {
+const resumeTok = new Map(); // tên đăng nhập -> mã nối lại trận Ranked (chỉ có tác dụng khi người đó đang bị treo trong một trận Ranked)
+async function startSession(ws, u) {
   if (ws.readyState !== 1) return;   // kết nối đã đóng trong lúc đang băm mật khẩu
+  let pr = RATING_START;
+  try { const v = await store.rating(u); if (v !== null) pr = v; } catch (e) { console.error('Không đọc được Power Rating:', e.message); }
+  if (ws.readyState !== 1) return;
   const old = sessions.get(u);
-  if (old && old !== ws) { old.user = null; leave(old); send(old, { t: 'kicked' }); }
-  ws.user = u; sessions.set(u, ws);
-  send(ws, { t: 'authok', u });
+  if (old && old !== ws) { old.user = null; leave(old, 'drop'); send(old, { t: 'kicked' }); } // phiên cũ bị đẩy ra: nếu đang đánh Ranked thì coi như mất kết nối (phiên mới nối lại được)
+  ws.user = u; ws.pr = pr; sessions.set(u, ws);
+  const rt = crypto.randomBytes(24).toString('hex'); resumeTok.set(u, rt);
+  send(ws, { t: 'authok', u, pr, rt });
+  rkAttach(ws, u);                   // đang bị treo giữa trận Ranked thì quay lại trận
+}
+// Nối lại trận Ranked sau khi rớt mạng mà không cần nhập lại mật khẩu: mã nối lại do server cấp lúc đăng nhập
+function resumeMsg(ws, m) {
+  const fail = () => send(ws, { t: 'resumefail' });
+  if (ws.user) return;
+  const u = typeof m.u === 'string' ? m.u : '', tok = typeof m.rt === 'string' ? m.rt : '';
+  if (hitCount('t:' + ws.ip, TRY_WIN) >= TRY_IP_MAX) return fail();
+  addHit('t:' + ws.ip);
+  const p = rkUser.get(u), rt = resumeTok.get(u);
+  if (!p || !p.off || !rt || tok.length !== rt.length || !crypto.timingSafeEqual(Buffer.from(tok), Buffer.from(rt))) return fail();
+  startSession(ws, u).catch(e => { console.error('Lỗi nối lại:', e); fail(); });
 }
 async function authMsg(ws, m) {
   if (ws.authBusy) return;           // đang xử lý một yêu cầu trước đó của kết nối này
@@ -252,7 +320,7 @@ async function authMsg(ws, m) {
       try { made = await store.create(u, { s: salt.toString('hex'), h: key.toString('hex'), c: Date.now() }); }
       catch (err) { console.error('Lỗi ghi tài khoản:', err); return fail('Không lưu được tài khoản. Hãy thử lại.'); }
       if (!made) return fail('Tên đăng nhập đã tồn tại.');
-      startSession(ws, u);
+      await startSession(ws, u);
     } else if (m.t === 'login') {
       if (ws.user) return fail('Bạn đã đăng nhập.');
       const u = m.u, p = m.p;
@@ -262,7 +330,7 @@ async function authMsg(ws, m) {
       const key = await hashPw(p, rec ? Buffer.from(rec.s, 'hex') : DUMMY_SALT);
       if (!rec || !crypto.timingSafeEqual(key, Buffer.from(rec.h, 'hex'))) { addHit('fu:' + u); addHit('fi:' + ip); return fail(BAD_LOGIN); }
       hits.delete('fu:' + u);
-      startSession(ws, u);
+      await startSession(ws, u);
     } else if (pw) { // đổi mật khẩu: phải đang đăng nhập và nhập đúng mật khẩu hiện tại
       const u = ws.user;
       if (!u) return fail('Hãy đăng nhập trước.');
@@ -301,10 +369,12 @@ const profile = (m, ws) => ({ name: ws.user, ch: Number.isInteger(m.ch) && m.ch 
 const roster = room => room.players.map(q => ({ n: q.name, c: q.ch }));
 const send = (ws, o) => { if (ws.readyState === 1) ws.send(JSON.stringify(o)); };
 
-function mkRoom(pub) {
+function mkRoom(pub, ranked) {
   let c;
   do { c = String(1000 + Math.floor(Math.random() * 9000)); } while (rooms.has(c));
-  const r = { code: c, pub, players: [], proj: [], htEnd: [], ttEnd: [], traps: [], blasts: [], zones: [], fx: [], ev: [], acc: 0, steps: 0, simT: 0, nextId: 1, chest: CHEST };
+  const r = { code: c, pub, host: '', players: [], proj: [], htEnd: [], ttEnd: [], traps: [], blasts: [], zones: [], fx: [], ev: [], acc: 0, steps: 0, simT: 0, nextId: 1, chest: CHEST };
+  // rk: trạng thái trận Ranked. phase: wait (chờ đủ 2 người) -> ready (kiểm tra sẵn sàng) -> safe (khu an toàn 60s) -> round <-> between (nghỉ giữa vòng) -> over
+  if (ranked) r.rk = { phase: 'wait', score: [0, 0], round: 0, left: 0, w: -1, grace: [RK_GRACE_MS, RK_GRACE_MS], users: [], id: '', clear: false };
   rooms.set(c, r);
   return r;
 }
@@ -317,10 +387,12 @@ function join(ws, room, prof) {
   const p = { ws, i, x: 0, y: 0, hp: MAXHP, dx: i ? -1 : 1, dy: 0, mx: 0, my: 0,
               frozen: 0, dead: 0, sk: [...DEFAULT_SK], cdAt: {}, atkAt: 0,
               next: null, ack: 0, age: 0, inAt: Date.now(),  // dx, dy = hướng ngắm
-              name: prof.name, ch: prof.ch, dash: null, dashAt: 0, dashId: 0, swords: [] };
+              name: prof.name, ch: prof.ch, dash: null, dashAt: 0, dashId: 0, swords: [], pr: ws.pr, ready: false, off: false, offAt: 0, room };
   spawn(p);
   room.players.push(p);
   ws.room = room; ws.p = p;
+  if (!room.host) room.host = p.name;
+  if (room.rk) { room.rk.phase = room.players.length === 2 ? 'ready' : 'wait'; room.players.forEach(q => { q.ready = false; }); return rkRoomMsg(room); } // Ranked: phải qua Kiểm tra sẵn sàng
   if (room.players.length === 2) {
     room.players.forEach(q => send(q.ws, { t: 'init', me: q.i, code: room.code, pl: roster(room) }));
   } else send(ws, { t: 'wait', code: room.code });
@@ -340,13 +412,178 @@ function joinPve(ws, prof) {
   ws.room = room; ws.p = p;
   send(ws, { t: 'init', me: 0, code: room.code, pve: true, chest: room.chest, pl: roster(room) });
 }
-function leave(ws) {
+function leave(ws, mode) {   // mode 'drop' = mất kết nối (Ranked: được chờ nối lại), mặc định = chủ động thoát
   const r = ws.room;
   if (!r) return;
+  if (r.rk) return rkLeave(ws, r, mode);
   ws.room = null; ws.p = null;
   rooms.delete(r.code);
   r.players.forEach(q => { if (q.ws !== ws) { q.ws.room = null; q.ws.p = null; send(q.ws, { t: 'left' }); } });
 }
+
+// ================= RANKED =================
+const rkUser = new Map();   // tên tài khoản -> người chơi đang trong trận Ranked đã bắt đầu (để nối lại khi rớt mạng)
+const rkLive = rk => rk.phase === 'safe' || rk.phase === 'round' || rk.phase === 'between';
+function rkRoomMsg(room) {  // trạng thái phòng chờ Ranked (Waiting / Ready Check) gửi cho người trong phòng
+  const rk = room.rk, pl = room.players.map(p => ({ n: p.name, c: p.ch, r: p.ready ? 1 : 0, pr: p.pr }));
+  room.players.forEach(q => send(q.ws, { t: 'rroom', code: room.code, host: room.host, st: rk.phase, pl, me: q.i }));
+}
+function rkInit(room, q) { send(q.ws, { t: 'init', me: q.i, code: room.code, pl: roster(room), rk: 1 }); }
+function rkReady(ws, on) {
+  const r = ws.room, p = ws.p;
+  if (!r || !r.rk || r.rk.phase !== 'ready' || !p) return;
+  p.ready = !!on;
+  if (r.players.length === 2 && r.players.every(q => q.ready)) rkBegin(r); else rkRoomMsg(r);
+}
+// Đưa cả hai về điểm xuất phát: đầy máu, hết hiệu ứng, hồi chiêu về 0, xóa mọi đạn / vùng / hiệu ứng còn sót. Giữ nguyên kỹ năng đã chọn (p.sk, p.mv).
+function rkReset(room) {
+  room.players.forEach(p => { spawn(p); p.cdAt = {}; p.dashAt = 0; p.atkAt = 0; p.dx = p.i ? -1 : 1; p.dy = 0; p.tj = (p.tj | 0) + 1; p.inAt = Date.now(); });
+  room.proj = []; room.zones = []; room.fx = []; room.htEnd = []; room.ttEnd = []; room.traps = []; room.blasts = []; room.ev = [];
+}
+function rkBegin(room) {    // cả hai đã sẵn sàng: bắt đầu Khu an toàn (chỉ một lần cho cả trận)
+  const rk = room.rk;
+  rk.phase = 'safe'; rk.left = RK_SAFE_STEPS; rk.score = [0, 0]; rk.round = 0; rk.w = -1; rk.clear = false;
+  rk.grace = [RK_GRACE_MS, RK_GRACE_MS]; rk.id = crypto.randomBytes(12).toString('hex'); rk.users = room.players.map(p => p.name);
+  room.players.forEach(p => { p.ready = false; p.off = false; p.room = room; rkUser.set(p.name, p); });
+  rkReset(room); room.acc = 0;
+  room.players.forEach(q => rkInit(room, q));
+}
+function rkRound(room) {    // hết Khu an toàn hoặc hết giờ nghỉ: bắt đầu vòng mới (không bao giờ có Khu an toàn lần hai)
+  const rk = room.rk;
+  rkReset(room);
+  rk.round = rk.score[0] + rk.score[1] + 1; rk.phase = 'round'; rk.left = 0; rk.w = -1;
+}
+function rkStep(room) {     // mỗi bước mô phỏng; đếm theo bước nên tạm dừng khi có người mất kết nối
+  const rk = room.rk;
+  if ((rk.phase === 'safe' || rk.phase === 'between') && --rk.left <= 0) rkRound(room);
+}
+// Có người bị hạ gục (chỉ gọi từ dmg khi đang trong vòng): người còn lại thắng vòng. Trận 1v1 nên người ghi kill chính là người còn lại.
+function rkKill(room, victim) {
+  const rk = room.rk, w = 1 - victim.i;
+  rk.score[w]++; rk.w = w;
+  rk.clear = true;            // xóa đạn / vùng ở cuối bước này (đang chạy giữa vòng lặp đạn nên không gán lại ngay được)
+  if (rk.score[w] >= RK_WINS) return rkFinish(room, w, 'ko');
+  rk.phase = 'between'; rk.left = RK_BREAK_STEPS;
+}
+function rkLeave(ws, r, mode) {
+  const p = ws.p, rk = r.rk;
+  ws.room = null; ws.p = null;
+  if (!p || rk.phase === 'over') return;
+  if (rk.phase === 'wait' || rk.phase === 'ready') {   // trận chưa bắt đầu: rời phòng không mất điểm, người còn lại ở lại chờ tiếp
+    r.players = r.players.filter(q => q !== p);
+    if (!r.players.length) { rooms.delete(r.code); return; }
+    const q = r.players[0]; q.i = 0; q.ready = false; q.dx = 1; q.dy = 0; spawn(q);
+    r.host = q.name; rk.phase = 'wait';
+    return rkRoomMsg(r);
+  }
+  if (mode === 'drop') { p.off = true; p.offAt = Date.now(); return; }   // rớt mạng: trận tạm dừng, chờ nối lại
+  rkFinish(r, 1 - p.i, 'forfeit');                                        // chủ động thoát giữa trận = thua
+}
+function rkAttach(ws, u) {  // người chơi đăng nhập lại / nối lại: trả về đúng chỗ trong trận
+  const p = rkUser.get(u);
+  if (!p || !p.off || !p.room || p.room.rk.phase === 'over') return false;
+  const r = p.room, now = Date.now();
+  r.rk.grace[p.i] = Math.max(0, r.rk.grace[p.i] - (now - p.offAt));
+  p.off = false; p.ws = ws; ws.room = r; ws.p = p; r.acc = 0;
+  r.players.forEach(q => { q.inAt = now; });
+  rkInit(r, p);
+  return true;
+}
+// Phòng đang tạm dừng vì có người mất kết nối: hết quỹ thời gian thì người đó thua (ai mất kết nối trước thì hết hạn trước)
+function rkPause(r, off) {
+  const rk = r.rk, now = Date.now();
+  r.acc = 0;
+  let loser = -1, best = Infinity;
+  for (const p of off) { const exp = p.offAt + rk.grace[p.i]; if (exp <= now && exp < best) { best = exp; loser = p.i; } }
+  if (loser >= 0) return rkFinish(r, 1 - loser, 'forfeit');
+  if (now - (r.pauseAt || 0) >= 500) {
+    r.pauseAt = now;
+    const dc = [0, 0]; off.forEach(p => { dc[p.i] = Math.max(1, p.offAt + rk.grace[p.i] - now); });
+    r.players.forEach(q => send(q.ws, { t: 'rkp', dc }));
+  }
+}
+// Kết thúc trận (chỉ chạy được MỘT lần nhờ phase 'over'). Thắng do bỏ trận: người thắng được tính đủ 2 vòng, người thua giữ số vòng đã thắng.
+function rkFinish(room, win, why) {
+  const rk = room.rk;
+  if (rk.phase === 'over') return;
+  rk.phase = 'over';
+  const lose = 1 - win, sc = rk.score.slice();
+  if (why === 'forfeit') sc[win] = RK_WINS;
+  const d = sc[lose] === 0 ? 2 : 1;
+  rkSettle(room, { id: rk.id, w: rk.users[win], l: rk.users[lose], dw: d, dl: -d, sw: sc[win], sl: sc[lose], ts: Date.now() }, win, why);
+}
+const pendingRec = [];   // kết quả chưa ghi được (lỗi cơ sở dữ liệu): thử lại định kỳ; mã trận bảo đảm không tính trùng
+async function recordRetry(rec) {
+  await storeReady;
+  for (let i = 0; ; i++) {
+    try { return await store.record(rec); }
+    catch (e) { if (i >= 2) throw e; await new Promise(ok => setTimeout(ok, 500 * (i + 1))); }
+  }
+}
+function applyPr(rec, res) {
+  [[rec.w, res.w], [rec.l, res.l]].forEach(([u, v]) => { const s = sessions.get(u); if (s) s.pr = v; });
+  lbTouch();
+}
+async function rkSettle(room, rec, win, why) {
+  let res = null;
+  try { res = await recordRetry(rec); }
+  catch (e) { console.error('Không ghi được kết quả trận Ranked ' + rec.id + ':', e.message); pendingRec.push(rec); }
+  if (res) applyPr(rec, res);
+  room.players.forEach(q => {
+    const mine = q.i === win;
+    send(q.ws, { t: 'rend', win: mine, sc: [mine ? rec.sw : rec.sl, mine ? rec.sl : rec.sw], d: mine ? rec.dw : rec.dl, pr: res ? (mine ? res.w : res.l) : null, why });
+    if (q.ws.room === room) { q.ws.room = null; q.ws.p = null; }
+    if (rkUser.get(q.name) === q) rkUser.delete(q.name);
+    if (!sessions.has(q.name)) resumeTok.delete(q.name);
+  });
+  rooms.delete(room.code);
+}
+setInterval(async () => {
+  for (const rec of pendingRec.slice()) {
+    try { const res = await store.record(rec); pendingRec.splice(pendingRec.indexOf(rec), 1); if (res) applyPr(rec, res); }
+    catch (e) { console.error('Thử lại ghi kết quả ' + rec.id + ' vẫn lỗi:', e.message); }
+  }
+}, 15000).unref();
+
+// ---- Danh sách phòng ----
+const watchers = new Set();   // kết nối đang mở màn hình Danh sách phòng
+const roomState = r => r.rk ? ({ wait: 'w', ready: 'c', safe: 'p', round: 'm', between: 'm', over: 'm' })[r.rk.phase] : (r.players.length < 2 ? 'w' : 'm');
+function roomList() {   // [mã, chủ phòng, số người, chế độ (n / r), trạng thái (w chờ, c kiểm tra sẵn sàng, p chuẩn bị, m đang đấu)]
+  const out = [];
+  for (const r of rooms.values()) if (r.pub && r.players.length) out.push([r.code, r.host, r.players.length, r.rk ? 'r' : 'n', roomState(r)]);
+  out.sort((a, b) => (a[4] === 'w' ? 0 : 1) - (b[4] === 'w' ? 0 : 1) || a[0].localeCompare(b[0]));
+  return out.slice(0, 100);
+}
+let lastRooms = '';
+setInterval(() => {
+  if (!watchers.size) return;
+  const j = JSON.stringify({ t: 'rooms', l: roomList() });
+  if (j === lastRooms) return;
+  lastRooms = j; watchers.forEach(w => { if (w.readyState === 1) w.send(j); });
+}, 1000).unref();
+
+// ---- Bảng xếp hạng toàn cầu ----
+let lbCache = null, lbDirty = false;
+const lbWatch = new Set();
+const lbTouch = () => { lbCache = null; lbDirty = true; };
+async function lbTop() {
+  if (lbCache && Date.now() - lbCache.t < 5000) return lbCache.top;
+  const rows = await store.top(LB_TOP);
+  let rank = 0, prev = null;
+  const top = rows.map(([n, r], i) => { if (r !== prev) { rank = i + 1; prev = r; } return [rank, n, r]; }); // cùng điểm = cùng hạng
+  lbCache = { t: Date.now(), top };
+  return top;
+}
+async function lbSend(ws) {
+  if (!ws.user || ws.readyState !== 1) return;
+  try {
+    await storeReady;
+    const top = await lbTop(), pr = await store.rating(ws.user), rk = await store.rank(ws.user);
+    if (pr !== null) ws.pr = pr;
+    send(ws, { t: 'lb', top, me: { n: ws.user, pr: pr === null ? RATING_START : pr, rk } });
+  } catch (e) { console.error('Lỗi bảng xếp hạng:', e.message); send(ws, { t: 'lb', err: 'Không tải được bảng xếp hạng.' }); }
+}
+setInterval(() => { if (lbDirty) { lbDirty = false; lbWatch.forEach(lbSend); } }, 3000).unref();
 
 // ---- Chiến đấu ----
 // Hiệu ứng trạng thái: áp dụng / gỡ / chạy nhịp / hệ số sát thương
@@ -408,6 +645,7 @@ function heal(room, p, v, k) {                    // hồi tối đa v, không v
 }
 // src: người gây sát thương (để áp hệ số buff/debuff). ev.v = sát thương thật, ev.b = sát thương gốc (chỉ gửi khi khác nhau; client dùng b để chọn hiệu ứng trúng đòn)
 function dmg(room, p, v, k, src) {   // k: loại đòn, để client chọn đúng hiệu ứng
+  if (room.rk && room.rk.phase !== 'round') return;   // Ranked: chỉ gây sát thương trong vòng đấu (không phải Khu an toàn / giờ nghỉ / đã xong trận)
   if (ktAbsorb(room, p)) return;      // Khí Thuẫn: không mất máu, không hiện số
   const base = v;
   if (src) v = Math.round(v * outMul(src, Date.now()));
@@ -416,7 +654,7 @@ function dmg(room, p, v, k, src) {   // k: loại đòn, để client chọn đ�
   if (v !== base) ev.b = base;
   room.ev.push(ev);
   if (p.hp === 0 && p.dummy) return setDummy(p, false); // hình nộm Active hết máu: về chế độ thường ngay, không có thời gian chết
-  if (p.hp === 0) { p.dead = Date.now() + RESPAWN; p.frozen = 0; p.iceFz = 0; p.mx = p.my = 0; p.dash = null; p.tp = null; p.fx = []; p.swords = []; p.kk = null; p.kb = null; p.ttAim = false; }
+  if (p.hp === 0) { p.dead = Date.now() + (room.rk ? RK_BREAK_STEPS * STEP : RESPAWN); p.frozen = 0; p.iceFz = 0; p.mx = p.my = 0; p.dash = null; p.tp = null; p.fx = []; p.swords = []; p.kk = null; p.kb = null; p.ttAim = false; if (room.rk) rkKill(room, p); }
 }
 function dSeg(px, py, x1, y1, x2, y2) {
   const vx = x2 - x1, vy = y2 - y1, l2 = vx * vx + vy * vy;
@@ -719,6 +957,7 @@ function dummyAct(room, d, now, dt) {
 function step(room) {
   const now = Date.now(), dt = STEP / 1000;
   room.simT += STEP;
+  if (room.rk) rkStep(room);
   room.players.forEach(p => {
     tickFx(room, p, now); // hiệu ứng trạng thái chạy cả lúc bị băng; chết thì đã bị xóa sạch
     if (p.ttAim && (p.dead || p.kb || now < p.frozen || stunLeft(p, now) || now - p.inAt > TT_AIM_TIMEOUT)) p.ttAim = false; // ngắm bị ngắt: không bắn, không hồi chiêu
@@ -734,7 +973,8 @@ function step(room) {
     if (p.next) { p.mx = p.next.mx; p.my = p.next.my; p.ack = p.next.seq; p.age = 0; p.next = null; }
     p.age += STEP;
     if (now - p.inAt > INPUT_TIMEOUT) p.mx = p.my = 0;
-    if (p.dead) { if (now >= p.dead) spawn(p); return; }
+    if (p.dead) { if (!room.rk && now >= p.dead) spawn(p); return; }   // Ranked: chỉ hồi sinh khi vòng mới bắt đầu (rkReset)
+    if (room.rk && room.rk.phase === 'between') return;                 // giờ nghỉ giữa vòng: đứng yên
     if (p.kb) { p.dash = null; p.tp = null; kbStep(p); return; } // đang bị đẩy lùi
     if (stunLeft(p, now)) { p.dash = null; p.tp = null; return; } // choáng: không tự di chuyển
     if (now < p.frozen) { p.dash = null; p.tp = null; return; } // bị đóng băng thì ngắt lướt / dịch chuyển
@@ -786,6 +1026,7 @@ function step(room) {
     return true;
   });
   room.fx = room.fx.filter(f => now < f.end);
+  if (room.rk && room.rk.clear) { room.rk.clear = false; room.proj = []; room.zones = []; } // hết vòng: không để đạn / vùng còn bay tiếp
 }
 
 function snapshot(room) {
@@ -824,7 +1065,9 @@ function snapshot(room) {
     kx: room.blasts.map(b => [b.id, b.o, +b.x.toFixed(1), +b.y.toFixed(1), +b.t.toFixed(1)]),
     z: room.zones.map(z => ({ k: z.k, o: z.o.i, x: z.x, y: z.y, r: z.r, l: z.end - now })),
     f: room.fx,
-    ev: room.ev
+    ev: room.ev,
+    // Ranked: ph = s (khu an toàn) / r (đang đấu) / b (nghỉ giữa vòng); sc = số vòng thắng; rd = vòng hiện tại (hoặc vừa xong); l = ms còn lại của pha; w = người thắng vòng vừa xong; dc = ms còn lại để nối lại (0 = đang kết nối)
+    rk: room.rk ? { ph: room.rk.phase === 'safe' ? 's' : room.rk.phase === 'between' ? 'b' : 'r', sc: room.rk.score, rd: room.rk.round, l: Math.round(room.rk.left * STEP), w: room.rk.w, dc: [0, 0] } : undefined
   };
   room.ev = [];
   room.players.forEach(p => send(p.ws, S));
@@ -836,6 +1079,11 @@ setInterval(() => {
   lastLoop = t;
   rooms.forEach(r => {
     if (r.players.length !== 2) return;
+    if (r.rk) {
+      if (!rkLive(r.rk)) return;   // đang chờ / kiểm tra sẵn sàng / đã xong: không mô phỏng
+      const off = r.players.filter(p => p.off);
+      if (off.length) return rkPause(r, off);   // có người mất kết nối: tạm dừng cả trận
+    }
     r.acc = Math.min(r.acc + elapsed, 250);
     while (r.acc >= STEP) {
       r.acc -= STEP;
@@ -855,6 +1103,9 @@ function setAim(p, m) {
 function game(ws, m) {
   const p = ws.p, room = ws.room, now = Date.now();
   if (!room || room.players.length < 2) return;
+  const rk = room.rk;
+  if (rk && (!rkLive(rk) || p.off)) return;                 // Ranked: chưa bắt đầu / đã xong thì không nhận lệnh chơi
+  if (rk && rk.phase === 'between' && m.t !== 'in') return; // giờ nghỉ giữa vòng: chỉ nhận lệnh di chuyển (server cũng giữ đứng yên)
   if (m.t === 'in') {
     let x = +m.mx || 0, y = +m.my || 0;
     if (!Number.isFinite(x) || !Number.isFinite(y)) x = y = 0;
@@ -872,6 +1123,8 @@ function game(ws, m) {
     setAim(p, m);
   } else if (m.t === 'tt' && !m.on) p.ttAim = false; // huỷ ngắm (luôn được phép)
   else if (p.dead) return;
+  else if (rk && rk.phase !== 'round' && (m.t === 'atk' || m.t === 'skill' || m.t === 'tt')) { if (m.t === 'tt') send(ws, { t: 'ttx' }); return; } // Khu an toàn: không đánh, không dùng kỹ năng
+  else if (rk && m.t === 'equip' && rk.phase !== 'safe') return;                                  // Ranked: chỉ được chọn kỹ năng trong Khu an toàn ban đầu
   else if (m.t === 'dummy') { // chỉ phòng tập, phải đứng gần hình nộm; client gửi rõ trạng thái muốn đặt nên bấm lặp không bị đảo ngược
     const d = room.players[1], on = !!m.on;
     if (!d.dummy || !!d.active === on || Math.hypot(p.x - d.x, p.y - d.y) > DUM_RANGE + 30) return;
@@ -915,7 +1168,7 @@ function game(ws, m) {
   }
 }
 
-const LOBBY_MSG = new Set(['create', 'quick', 'join', 'pve']); // các lệnh vào phòng: bắt buộc phải đăng nhập
+const LOBBY_MSG = new Set(['create', 'quick', 'join', 'pve', 'rooms', 'ready', 'lb']); // các lệnh vào phòng: bắt buộc phải đăng nhập
 wss.on('connection', (ws, req) => {
   ws.ip = clientIp(req); ws.user = null;
   ws.on('error', () => {}); // gói tin quá lớn / kết nối hỏng: ws tự đóng kết nối, không để lỗi làm sập server
@@ -924,21 +1177,30 @@ wss.on('connection', (ws, req) => {
     let m; try { m = JSON.parse(raw); } catch { return; }
     if (!m || typeof m !== 'object') return;
     if (m.t === 'register' || m.t === 'login' || m.t === 'chpw') return void authMsg(ws, m);
+    if (m.t === 'resume') return void resumeMsg(ws, m);
     // Chưa đăng nhập thì không vào được phòng / không chơi được gì
     if (!ws.user) { if (LOBBY_MSG.has(m.t)) send(ws, { t: 'authreq' }); return; }
-    if (m.t === 'create') { leave(ws); join(ws, mkRoom(false), profile(m, ws)); }
+    // đang đánh Ranked (đã bắt đầu): không được vào phòng khác; chỉ 'exit' (đầu hàng) mới rời được
+    if (ws.room && ws.room.rk && rkLive(ws.room.rk) && ['create', 'pve', 'quick', 'join'].includes(m.t)) return send(ws, { t: 'err', m: 'Bạn đang trong trận xếp hạng.' });
+    if (m.t === 'create') { leave(ws); const ranked = m.mode === 'ranked'; join(ws, mkRoom(ranked || m.pub === true, ranked), profile(m, ws)); } // Ranked luôn công khai; trận thường: công khai nếu client yêu cầu (client cũ không gửi = riêng tư như trước)
+    else if (m.t === 'rooms') { const n = Date.now(); if (n - (ws.rlAt || 0) < 400) return; ws.rlAt = n; watchers.add(ws); send(ws, { t: 'rooms', l: roomList() }); }
+    else if (m.t === 'roomsoff') watchers.delete(ws);
+    else if (m.t === 'ready') rkReady(ws, !!m.on);
+    else if (m.t === 'lb') { const n = Date.now(); if (n - (ws.lbAt || 0) < 1500) return; ws.lbAt = n; lbWatch.add(ws); lbSend(ws); }
+    else if (m.t === 'lboff') lbWatch.delete(ws);
     else if (m.t === 'pve') { leave(ws); joinPve(ws, profile(m, ws)); }
     else if (m.t === 'exit') leave(ws);
     else if (m.t === 'quick') {
       leave(ws);
-      join(ws, [...rooms.values()].find(r => r.pub && r.players.length === 1) || mkRoom(true), profile(m, ws));
+      join(ws, [...rooms.values()].find(r => r.pub && !r.rk && r.players.length === 1) || mkRoom(true), profile(m, ws));
     } else if (m.t === 'join') {
       leave(ws);
       const r = rooms.get(String(m.code));
       if (!r) return send(ws, { t: 'err', m: 'Không tìm thấy phòng.' });
-      if (r.players.length >= 2) return send(ws, { t: 'err', m: 'Phòng đã đầy.' });
+      if (r.players.length >= 2 || (r.rk && r.rk.phase !== 'wait')) return send(ws, { t: 'err', m: r.players.length >= 2 ? 'Phòng đã đầy.' : 'Trận đang diễn ra.' });
+      if (r.players.some(q => q.name === ws.user)) return send(ws, { t: 'err', m: 'Bạn đã ở trong phòng này.' });
       join(ws, r, profile(m, ws));
     } else if (ws.p) game(ws, m);
   });
-  ws.on('close', () => { leave(ws); if (ws.user && sessions.get(ws.user) === ws) sessions.delete(ws.user); });
+  ws.on('close', () => { watchers.delete(ws); lbWatch.delete(ws); leave(ws, 'drop'); if (ws.user && sessions.get(ws.user) === ws) sessions.delete(ws.user); });
 });

@@ -106,6 +106,30 @@ button.sm{padding:10px 12px}
 @keyframes rdy{0%{filter:brightness(2.2);transform:scale(1.18)}100%{filter:none;transform:none}}
 #rot{display:none;z-index:9;font-size:20px}
 @media (orientation:portrait){#rot{display:flex}}
+/* ---- Ranked / danh sách phòng / bảng xếp hạng ---- */
+button:disabled{opacity:.4}
+#rooms,#create,#rroom,#lb,#result{justify-content:center}
+#rlist,#lbList{width:min(660px,96vw);max-height:calc(100vh - 170px);overflow-y:auto;touch-action:pan-y;display:flex;flex-direction:column;gap:6px;padding:4px}
+.rrow{display:grid;grid-template-columns:72px minmax(0,1fr) 40px 78px 112px 58px;gap:6px;align-items:center;background:#2c2018;padding:6px 8px;text-align:left;font-size:12px;box-shadow:0 0 0 3px #1a110a,inset 0 3px 0 #4a382a}
+.rrow.hd{background:none;box-shadow:none;color:#ffd23f;padding:0 8px}
+.rrow>div{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rrow .md.r{color:#ffd23f}.rrow .st.w{color:#7be07b}.rrow .st.c{color:#6ad8ff}.rrow .st.p{color:#ffb02e}.rrow .st.m{color:#e0605a}
+.rrow button{padding:6px 4px;font-size:12px}
+.lrow{display:grid;grid-template-columns:54px minmax(0,1fr) 84px;gap:6px;background:#2c2018;padding:5px 10px;text-align:left;font-size:13px;box-shadow:0 0 0 2px #1a110a}
+.lrow.hd{background:none;box-shadow:none;color:#ffd23f}.lrow.me{background:#4a4220;box-shadow:0 0 0 2px #ffd23f}.lrow .pt{text-align:right;color:#ffe9b8}
+#lbMe{font-size:15px;color:#ffe9b8;min-height:20px}
+.seg{display:flex;gap:10px}.seg button.on{background:#b8862b;box-shadow:0 0 0 3px #1a110a,inset 0 3px 0 #ffd87a,inset 0 -4px 0 #7a5614}
+#cPriv{width:18px;height:18px;padding:0;vertical-align:middle;margin-right:6px}
+.pslot{width:210px;padding:10px;background:#2c2018;box-shadow:0 0 0 3px #1a110a,inset 0 4px 0 #4a382a}
+.pslot.rd{box-shadow:0 0 0 3px #1a110a,inset 0 4px 0 #4cd04c}
+.pslot b{display:block;color:#ffe9b8;overflow:hidden;text-overflow:ellipsis}
+#rkHud{position:fixed;left:50%;top:4px;transform:translateX(-50%);display:none;font-size:12px;text-align:center;pointer-events:none;background:rgba(14,9,6,.72);padding:3px 10px;box-shadow:0 0 0 2px #1a110a;white-space:nowrap;max-width:92vw;overflow:hidden;text-overflow:ellipsis}
+#rkBanner{position:fixed;left:50%;top:26%;transform:translateX(-50%);display:none;font-size:22px;line-height:1.3;text-align:center;pointer-events:none;color:#ffd23f;z-index:4!important;max-width:90vw}
+#rkPanel{display:none;position:absolute;right:calc(12px + env(safe-area-inset-right));top:50%;transform:translateY(-50%);width:150px;background:#2c2018;padding:10px;box-shadow:0 0 0 3px #1a110a,inset 0 4px 0 #b8862b;font-size:12px;text-align:center;line-height:1.5}
+#rkPanel .sc{font-size:26px;color:#ffe9b8}
+#chest.rk{padding-right:calc(176px + env(safe-area-inset-right))}
+#chest.rk #rkPanel{display:block}
+#chest.rk #grid{width:min(640px,calc(96vw - 190px))}
 </style>
 </head>
 <body>
@@ -121,6 +145,8 @@ button.sm{padding:10px 12px}
   <button id="chestBtn">Mở rương</button>
   <button id="dumBtn"></button>
   <div id="tgtHint"></div>
+  <div id="rkHud" class="sh"></div>
+  <div id="rkBanner" class="sh"></div>
   <div id="ctrl">
     <div id="aim"><canvas id="ab" width="34" height="34"></canvas><canvas id="aknob" width="14" height="14"></canvas></div>
     <button id="atk"><canvas id="atkc" width="21" height="21"></canvas></button>
@@ -147,14 +173,57 @@ button.sm{padding:10px 12px}
       <div class="row"><button id="chL" class="sm">&lt;</button><canvas id="chView" width="40" height="44"></canvas><button id="chR" class="sm">&gt;</button></div>
       <div id="chName"></div>
       <div id="pname"></div>
+      <div id="prLine" style="color:#ffd23f;font-size:12px"></div>
     </div>
     <div class="col">
-      <div class="row"><button id="bQuick">Vào nhanh</button><button id="bCreate">Tạo phòng</button></div>
+      <div class="row"><button id="bRooms">Danh sách phòng</button><button id="bCreate">Tạo phòng</button></div>
       <div class="row"><input id="code" inputmode="numeric" maxlength="4" placeholder="Mã phòng"><button id="bJoin">Vào phòng</button></div>
       <div class="row"><button id="bPve">Phòng tập (PvE)</button><button id="bSet">Cài đặt</button></div>
+      <div class="row"><button id="bLb">Bảng xếp hạng</button></div>
     </div>
   </div>
   <div id="lmsg"></div>
+  <button id="bLeaveWait" style="display:none">Rời phòng chờ</button>
+</div>
+
+<div id="rooms" class="ov">
+  <h2 class="sh">Danh sách phòng</h2>
+  <div id="rlist"></div>
+  <div id="rmsg" class="amsg"></div>
+  <div class="row"><button id="rRef">Làm mới</button><button id="rBack">← Quay lại</button></div>
+</div>
+
+<div id="create" class="ov">
+  <div class="col">
+    <h2 class="sh">Tạo phòng</h2>
+    <div class="seg"><button id="cmN" class="on">Thường</button><button id="cmR">Xếp hạng</button></div>
+    <div id="cPrivRow"><label><input type="checkbox" id="cPriv">Phòng riêng tư (chỉ vào bằng mã phòng)</label></div>
+    <div id="cNote" class="note"></div>
+    <div class="row"><button id="cGo">Tạo phòng</button><button id="cBack">← Quay lại</button></div>
+  </div>
+</div>
+
+<div id="rroom" class="ov">
+  <h2 class="sh">Phòng xếp hạng <span id="rrCode"></span></h2>
+  <div id="rrState" style="color:#ffd23f"></div>
+  <div class="row"><div class="pslot" id="rrS0"></div><div>VS</div><div class="pslot" id="rrS1"></div></div>
+  <div class="note">Xếp hạng 1v1, tối đa 3 vòng, ai thắng 2 vòng trước là thắng trận. Cả hai bấm Sẵn sàng để bắt đầu Khu an toàn 60 giây.</div>
+  <div class="row"><button id="rrReady">Sẵn sàng</button><button id="rrLeave">Rời phòng</button></div>
+</div>
+
+<div id="lb" class="ov">
+  <h2 class="sh">Bảng xếp hạng toàn cầu</h2>
+  <div id="lbMe"></div>
+  <div id="lbList"></div>
+  <button id="lbBack">← Quay lại</button>
+</div>
+
+<div id="result" class="ov">
+  <h2 class="sh" id="resTitle"></h2>
+  <div id="resSc" style="font-size:28px"></div>
+  <div id="resWhy" class="note"></div>
+  <div id="resPr" style="font-size:16px;color:#ffd23f"></div>
+  <button id="resBack">Về sảnh</button>
 </div>
 
 <div id="settings" class="ov">
@@ -173,6 +242,7 @@ button.sm{padding:10px 12px}
 
 <div id="chest" class="ov">
   <h2 class="sh" id="chTitle">Rương kỹ năng</h2>
+  <div id="rkPanel"></div>
   <div id="slotBar"><div id="cnt"></div><div id="slots"></div></div>
   <div id="grid"></div>
   <div id="cmsg" style="min-height:18px;color:#ffd23f"></div>
@@ -193,7 +263,8 @@ function connect() {
   ws.onmessage = e => on(JSON.parse(e.data));
   ws.onclose = () => {
     authUser = null; wasDown = true;
-    endMatch(''); showAuth('Mất kết nối. Đang thử lại...'); // mất kết nối = phải đăng nhập lại
+    if (rkMode && playing && rkTok) reconn = true; // đang đánh Ranked: giữ nguyên màn hình, tự nối lại và dùng mã nối lại (không cần nhập mật khẩu)
+    else { endMatch(''); showAuth('Mất kết nối. Đang thử lại...'); } // còn lại: mất kết nối = phải đăng nhập lại
     setTimeout(connect, 1500);
   };
 }
@@ -202,28 +273,36 @@ const send = o => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); }
 let pve = false, chestPos = null;
 let authUser = null, wasDown = false; // tên tài khoản đang đăng nhập (null = chưa đăng nhập)
 function endMatch(msg) {
-  playing = false; fxClear(); $('exitBtn').style.display = 'none'; releaseAll(); $('ui').classList.remove('on'); $('chest').classList.remove('on');
+  playing = false; rkMode = false; reconn = false; fxClear(); $('exitBtn').style.display = 'none'; releaseAll(); $('ui').classList.remove('on'); $('chest').classList.remove('on', 'rk');
+  $('rkHud').style.display = $('rkBanner').style.display = 'none'; $('bLeaveWait').style.display = 'none';
+  closeOverlays(true);
   $('lobby').classList.add('on'); $('lmsg').textContent = msg;
 }
 
 function on(m) {
-  if (m.t === 'hello') { G = m; $('lmsg').textContent = ''; if ($('auth').classList.contains('on')) $('amsg').textContent = wasDown ? 'Đã kết nối lại. Hãy đăng nhập lại.' : ''; wasDown = false; }
-  else if (m.t === 'authok') onAuthOk(m.u);
+  if (m.t === 'hello') { G = m; if (rkTok && !authUser) send({ t: 'resume', u: rkTok.u, rt: rkTok.t }); $('lmsg').textContent = ''; if ($('auth').classList.contains('on')) $('amsg').textContent = wasDown ? 'Đã kết nối lại. Hãy đăng nhập lại.' : ''; wasDown = false; }
+  else if (m.t === 'authok') { rkTok = { u: m.u, t: m.rt }; try { sessionStorage.setItem('pvpRt', JSON.stringify(rkTok)); } catch {} setPr(m.pr); onAuthOk(m.u); }
+  else if (m.t === 'resumefail') { rkTokClear(); if (reconn) { reconn = false; endMatch(''); showAuth('Không thể quay lại trận. Hãy đăng nhập lại.'); } }
   else if (m.t === 'autherr') { authBusy = false; $('amsg').textContent = m.m; }
   else if (m.t === 'pw') { sBusy = false; $('smsg').textContent = m.m; if (m.ok) ['sold', 'snew', 'snew2'].forEach(id => $(id).value = ''); }
-  else if (m.t === 'kicked') { authUser = null; endMatch(''); showAuth('Tài khoản vừa đăng nhập ở nơi khác.'); }
+  else if (m.t === 'kicked') { authUser = null; rkTokClear(); endMatch(''); showAuth('Tài khoản vừa đăng nhập ở nơi khác.'); }
   else if (m.t === 'authreq') { authUser = null; endMatch(''); showAuth('Hãy đăng nhập để chơi.'); }
-  else if (m.t === 'wait') $('lmsg').textContent = 'Đang chờ đối thủ... Mã phòng: ' + m.code;
-  else if (m.t === 'err') $('lmsg').textContent = m.m;
+  else if (m.t === 'wait') { closeOverlays(); $('lobby').classList.add('on'); $('bLeaveWait').style.display = ''; $('lmsg').textContent = 'Đang chờ đối thủ... Mã phòng: ' + m.code; }
+  else if (m.t === 'err') { $('lmsg').textContent = m.m; $('rmsg').textContent = m.m; }
+  else if (m.t === 'rooms') renderRooms(m.l || []);
+  else if (m.t === 'rroom') showRroom(m);
+  else if (m.t === 'rend') showResult(m);
+  else if (m.t === 'lb') renderLb(m);
+  else if (m.t === 'rkp') rkDc = { dc: m.dc || [0, 0], at: performance.now() };
   else if (m.t === 'init') {
     pinfo = [0, 1].map(i => { const q = (m.pl || [])[i] || {}; return { n: String(q.n || ''), c: Number.isInteger(q.c) && q.c >= 0 && q.c < NCH ? q.c : 0 }; });
     me = m.me; S = null; floats = []; parts = []; rings = []; disp = [{}, {}]; playing = true;
     resetSync(); releaseAll(); aim.x = me ? -1 : 1; aim.y = 0; fxClear();
     // hàng hiệu ứng trạng thái: phòng tập có nút Thoát ở trên nên dời xuống dưới nút
-    pve = !!m.pve; fxRow.style.top = pve ? '76px' : '40px'; chestPos = m.chest || G.CHEST; ground = mkGround(chestPos); windFx.clear(); slashFx.clear(); tpFx.clear(); kaView.clear(); kaGhost = []; kkView.clear(); kkGhost = []; htSeen.clear(); htDraw = []; ttReset(); ktReset(); camCur = camSm = null; camTj = 0; hitFx = []; boomDone.clear(); shake.amp = 0;
-    $('lobby').classList.remove('on'); $('ui').classList.add('on');
-    $('info').textContent = pve ? 'Phòng tập' : 'Phòng ' + m.code;
-    $('exitBtn').style.display = pve ? 'block' : 'none';
+    pve = !!m.pve; rkMode = !!m.rk; reconn = false; rkReset(); fxRow.style.top = (pve || rkMode) ? '76px' : '40px'; chestPos = m.chest || G.CHEST; ground = mkGround(chestPos); windFx.clear(); slashFx.clear(); tpFx.clear(); kaView.clear(); kaGhost = []; kkView.clear(); kkGhost = []; htSeen.clear(); htDraw = []; ttReset(); ktReset(); camCur = camSm = null; camTj = 0; hitFx = []; boomDone.clear(); shake.amp = 0;
+    closeOverlays(true); $('chest').classList.remove('on'); $('lobby').classList.remove('on'); $('ui').classList.add('on'); $('bLeaveWait').style.display = 'none';
+    $('info').textContent = pve ? 'Phòng tập' : 'Phòng ' + m.code + (rkMode ? ' · Xếp hạng' : '');
+    $('exitBtn').style.display = (pve || rkMode) ? 'block' : 'none'; $('exitBtn').textContent = rkMode ? 'Đầu hàng' : 'Thoát phòng tập';
     homeJoy();
   } else if (m.t === 's') {
     if (playing) onSnapshot(m);
@@ -231,7 +310,13 @@ function on(m) {
   else if (m.t === 'ttx') ttEnd(false); // server từ chối vào chế độ ngắm
   else if (m.t === 'left') endMatch('Đối thủ đã thoát.');
 }
-$('exitBtn').onclick = () => { send({ t: 'exit' }); endMatch(''); };
+$('exitBtn').onclick = () => {
+  if (rkMode) { // Ranked: thoát giữa trận = xử thua; kết quả (rend) do server gửi về
+    if (!confirm('Thoát trận xếp hạng sẽ bị xử thua và mất điểm. Bạn chắc chứ?')) return;
+    send({ t: 'exit' }); setTimeout(() => { if (rkMode && playing) endMatch(''); }, 5000); return;
+  }
+  send({ t: 'exit' }); endMatch('');
+};
 setInterval(() => flushInput(), 50); // dự phòng khi trình duyệt tạm dừng vẽ
 setInterval(() => send({ t: 'p' }), 20000);
 
@@ -296,6 +381,8 @@ function predict(now) {
 function onSnapshot(m) {
   const now = performance.now(), prev = S, old = prev ? predict(now) : null;
   S = m; recvAt = now;
+  rkDc = { dc: (m.rk && m.rk.dc) || [0, 0], at: now };
+  if (m.rk && m.rk.rd !== rkRd) { rkRd = m.rk.rd; dashLocalAt = -1e9; dashes = []; } // vòng mới: hồi chiêu lướt đã được server đặt lại
   const dm = m.p[me]; // lệnh lướt đã được server xử lý xong thì bỏ; chưa xác nhận quá 0.9s coi như bị bỏ
   dashes = dashes.filter(d => d.id === dm.di ? dm.dl > 0 : d.id > dm.di && now - d.t < 900);
   if (old) {
@@ -2036,6 +2123,7 @@ function frame(T) {
     s.b.style.opacity = (mp.fz > 0 || mp.st > 0 || mp.rs > 0 || !id) ? .5 : '';
   });
   updateStatus(now, mp);
+  updateRk(now);
   // nút lướt: phủ tối theo hồi chiêu + số giây còn lại; nháy sáng khi sẵn sàng
   const tpOn = mp.mv === 'langba'; // đã trang bị Lăng Ba Vi Bộ (ô Thân Pháp): nút Lướt trở thành nút này, hồi chiêu 5s của server
   const dRem = tpOn ? Math.max(0, mp.mc - (now - recvAt)) : dashRem(now), dFull = tpOn ? (G.SK.langba.cd || G.CD) : G.DASH_CD;
@@ -2047,7 +2135,8 @@ function frame(T) {
   dashBtn.cd = dRem > 0;
   // dùng vị trí của server để khớp với kiểm tra phía server
   const near = mp.rs === 0 && Math.hypot(mp.x - chestPos.x, mp.y - chestPos.y) < G.CHEST_RANGE;
-  $('chestBtn').style.display = near ? 'block' : 'none';
+  $('chestBtn').style.display = near && (!S.rk || S.rk.ph === 's') ? 'block' : 'none'; // Ranked: chỉ mở rương trong Khu an toàn
+  $('chestBtn').style.top = S.rk ? '34px' : '';
   const dm = pve && S.p[1], nearDum = !!dm && mp.rs === 0 && Math.hypot(mp.x - dm.x, mp.y - dm.y) < G.DUM_RANGE, db = $('dumBtn');
   db.style.display = nearDum ? 'block' : 'none';
   db.style.top = near ? '66px' : '10px'; // nhường chỗ nếu nút Mở rương cũng đang hiện
@@ -2161,10 +2250,128 @@ function enter(t, extra) { // vào phòng bằng tài khoản đang đăng nhậ
   saveProfile();
   send({ t, ch: chIdx, ...extra });
 }
-$('bQuick').onclick = () => enter('quick');
-$('bCreate').onclick = () => enter('create');
 $('bPve').onclick = () => enter('pve');
 $('bJoin').onclick = () => enter('join', { code: $('code').value.trim() });
+
+// ================= RANKED / PHÒNG / BẢNG XẾP HẠNG (giao diện; mọi quyết định do server) =================
+let rkMode = false, reconn = false, rkTok = null, rkRd = 0, rkDc = { dc: [0, 0], at: 0 }, rkLast = { ph: '', rd: -1 }, rkBan = { txt: '', until: 0 }, rkPanelHtml = '', myPr = null, rkReadyOn = false;
+try { const v = JSON.parse(sessionStorage.getItem('pvpRt') || 'null'); if (v && v.u && v.t) rkTok = v; } catch {}
+function rkTokClear() { rkTok = null; try { sessionStorage.removeItem('pvpRt'); } catch {} }
+function rkReset() { rkRd = 0; rkDc = { dc: [0, 0], at: 0 }; rkLast = { ph: '', rd: -1 }; rkBan = { txt: '', until: 0 }; rkPanelHtml = ''; }
+function setPr(v) { if (v == null) return; myPr = v; $('prLine').textContent = 'Power Rating: ' + v; }
+const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+const fmtT = ms => { const t = Math.max(0, Math.ceil(ms / 1000)); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); };
+const rkName = i => (pinfo[i] && pinfo[i].n) || ('Người chơi ' + (i + 1));
+
+// Overlay: đóng mọi màn hình phụ (danh sách phòng, tạo phòng, phòng xếp hạng, bảng xếp hạng, kết quả)
+function closeOverlays(keepResult) {
+  if ($('rooms').classList.contains('on')) send({ t: 'roomsoff' });
+  if ($('lb').classList.contains('on')) send({ t: 'lboff' });
+  ['rooms', 'create', 'rroom', 'lb'].concat(keepResult ? [] : ['result']).forEach(id => $(id).classList.remove('on'));
+}
+function showLobby() { closeOverlays(); $('lobby').classList.add('on'); $('lmsg').textContent = ''; }
+function hideLobbyFor(id) { $('lobby').classList.remove('on'); $('lmsg').textContent = ''; $(id).classList.add('on'); }
+
+// --- Danh sách phòng ---
+const MODE_T = { n: 'Thường', r: 'Xếp hạng' }, ST_T = { w: 'Đang chờ', c: 'Kiểm tra sẵn sàng', p: 'Chuẩn bị', m: 'Đang đấu' };
+function renderRooms(list) {
+  const box = $('rlist'); box.innerHTML = '';
+  const mk = (cls, cells) => { const r = document.createElement('div'); r.className = cls; cells.forEach(c => r.appendChild(c)); return r; };
+  const cell = (t, cls) => { const d = document.createElement('div'); d.textContent = t; if (cls) d.className = cls; return d; };
+  box.appendChild(mk('rrow hd', ['Phòng', 'Chủ phòng', 'Số người', 'Chế độ', 'Trạng thái', ''].map(t => cell(t))));
+  if (!list.length) { const e = document.createElement('div'); e.className = 'emp'; e.textContent = 'Chưa có phòng nào. Hãy tạo phòng mới!'; box.appendChild(e); return; }
+  list.forEach(([code, host, n, mode, st]) => {
+    const b = document.createElement('button'); b.className = 'sm'; b.textContent = 'Vào'; b.disabled = !(n < 2 && st === 'w'); // phòng đầy / đang đấu: không vào được
+    b.onclick = () => { $('rmsg').textContent = ''; enter('join', { code }); };
+    box.appendChild(mk('rrow', [cell('#' + code), cell(host || '—'), cell(n + '/2'), cell(MODE_T[mode] || '', 'md ' + mode), cell(ST_T[st] || '', 'st ' + st), b]));
+  });
+}
+$('bRooms').onclick = () => { if (!authUser) return showAuth('Hãy đăng nhập để chơi.'); $('rmsg').textContent = ''; hideLobbyFor('rooms'); $('rlist').innerHTML = ''; send({ t: 'rooms' }); };
+$('rRef').onclick = () => send({ t: 'rooms' });
+$('rBack').onclick = () => showLobby();
+
+// --- Tạo phòng ---
+let cMode = 'n';
+function setCMode(m) {
+  cMode = m; $('cmN').classList.toggle('on', m === 'n'); $('cmR').classList.toggle('on', m === 'r');
+  $('cPrivRow').style.display = m === 'n' ? '' : 'none';
+  $('cNote').textContent = m === 'r' ? 'Xếp hạng: phòng công khai, chỉ 2 người (1v1), tối đa 3 vòng, có Khu an toàn 60 giây để chọn kỹ năng. Kết quả tính Power Rating.' : 'Thường: đấu như bình thường, không tính điểm Power Rating.';
+}
+$('cmN').onclick = () => setCMode('n'); $('cmR').onclick = () => setCMode('r');
+$('bCreate').onclick = () => { if (!authUser) return showAuth('Hãy đăng nhập để chơi.'); setCMode('n'); hideLobbyFor('create'); };
+$('cBack').onclick = () => showLobby();
+$('cGo').onclick = () => enter('create', { mode: cMode === 'r' ? 'ranked' : 'normal', pub: cMode === 'r' || !$('cPriv').checked });
+$('bLeaveWait').onclick = () => { send({ t: 'exit' }); $('bLeaveWait').style.display = 'none'; $('lmsg').textContent = ''; };
+
+// --- Phòng chờ Ranked (Waiting / Ready Check) ---
+function showRroom(m) {
+  ['lobby', 'rooms', 'create'].forEach(id => $(id).classList.remove('on')); $('bLeaveWait').style.display = 'none'; $('rroom').classList.add('on');
+  $('rrCode').textContent = '#' + m.code;
+  $('rrState').textContent = m.st === 'ready' ? 'Kiểm tra sẵn sàng: cả hai bấm Sẵn sàng để bắt đầu' : 'Đang chờ đối thủ vào phòng...';
+  [0, 1].forEach(i => {
+    const q = m.pl[i], el = $('rrS' + i); el.classList.toggle('rd', !!(q && q.r));
+    el.innerHTML = q ? '<b>' + esc(q.n) + (i === m.me ? ' (Bạn)' : '') + '</b><small>Power Rating: ' + (q.pr == null ? '—' : q.pr) + '</small><br>' + (q.r ? '<span style="color:#7be07b">Đã sẵn sàng</span>' : 'Chưa sẵn sàng') : '<b style="opacity:.5">Đang chờ...</b>';
+  });
+  const mine = m.pl[m.me]; rkReadyOn = !!(mine && mine.r);
+  $('rrReady').disabled = m.st !== 'ready'; $('rrReady').textContent = rkReadyOn ? 'Hủy sẵn sàng' : 'Sẵn sàng';
+}
+$('rrReady').onclick = () => send({ t: 'ready', on: !rkReadyOn });
+$('rrLeave').onclick = () => { send({ t: 'exit' }); showLobby(); };
+
+// --- Bảng xếp hạng ---
+$('bLb').onclick = () => { if (!authUser) return showAuth('Hãy đăng nhập để chơi.'); hideLobbyFor('lb'); $('lbMe').textContent = 'Đang tải...'; $('lbList').innerHTML = ''; send({ t: 'lb' }); };
+$('lbBack').onclick = () => showLobby();
+function renderLb(m) {
+  if (m.err) { $('lbMe').textContent = m.err; return; }
+  if (m.me) { setPr(m.me.pr); $('lbMe').textContent = m.me.n + ' · Power Rating: ' + m.me.pr + ' · Hạng toàn cầu: ' + (m.me.rk == null ? '—' : '#' + m.me.rk); }
+  const box = $('lbList'); box.innerHTML = '';
+  const row = (cls, a, b, c) => { const r = document.createElement('div'); r.className = 'lrow ' + cls; [[a, ''], [b, 'nm'], [c, 'pt']].forEach(([t, k]) => { const d = document.createElement('div'); d.textContent = t; if (k) d.className = k; r.appendChild(d); }); return r; };
+  box.appendChild(row('hd', 'Hạng', 'Người chơi', 'Điểm'));
+  (m.top || []).forEach(([rk, n, r]) => box.appendChild(row(m.me && n === m.me.n ? 'me' : '', '#' + rk, n, r)));
+  if (!(m.top || []).length) { const e = document.createElement('div'); e.className = 'emp'; e.textContent = 'Chưa có người chơi nào.'; box.appendChild(e); }
+}
+
+// --- Kết quả trận Ranked ---
+function showResult(m) {
+  endMatch(''); // dọn trận + về sảnh, rồi hiện bảng kết quả phía trên
+  $('lobby').classList.remove('on'); $('result').classList.add('on');
+  $('resTitle').textContent = m.win ? 'CHIẾN THẮNG' : 'THẤT BẠI'; $('resTitle').style.color = m.win ? '#7be07b' : '#e0605a';
+  $('resSc').textContent = m.sc[0] + ' – ' + m.sc[1];
+  $('resWhy').textContent = m.why === 'forfeit' ? (m.win ? 'Đối thủ đã bỏ trận hoặc mất kết nối.' : 'Bạn đã bỏ trận hoặc mất kết nối.') : '';
+  $('resPr').textContent = (m.d > 0 ? '+' : '') + m.d + ' điểm' + (m.pr == null ? ' · Điểm sẽ được cập nhật sau' : ' · Power Rating: ' + m.pr);
+  setPr(m.pr);
+}
+$('resBack').onclick = () => showLobby();
+
+// --- HUD Ranked trong trận (tỉ số, đồng hồ, thông báo) + bảng tỉ số cạnh rương kỹ năng ---
+function updateRk(now) {
+  const rk = S && S.rk, hud = $('rkHud'), ban = $('rkBanner'), chest = $('chest');
+  if (!rk) { hud.style.display = ban.style.display = 'none'; chest.classList.remove('rk'); return; }
+  const opp = 1 - me, sc = rk.sc, paused = rkDc.dc[0] > 0 || rkDc.dc[1] > 0;
+  const l = paused ? rk.l : Math.max(0, rk.l - (now - recvAt)); // đang tạm dừng: đồng hồ đứng
+  const phase = rk.ph === 's' ? 'Khu an toàn ' + fmtT(l) : rk.ph === 'b' ? 'Vòng ' + rk.rd + ' kết thúc' : 'Vòng ' + rk.rd + '/3';
+  const h = 'XẾP HẠNG · ' + phase + ' · ' + rkName(me) + ' ' + sc[me] + ' – ' + sc[opp] + ' ' + rkName(opp);
+  if (hud.textContent !== h) hud.textContent = h; hud.style.display = 'block';
+  // thông báo theo thay đổi pha
+  if (rk.ph !== rkLast.ph || rk.rd !== rkLast.rd) {
+    if (rk.ph === 's') rkBan = { txt: 'Khu an toàn: hãy chọn kỹ năng!\nKhông thể tấn công nhau.', until: now + 3500 };
+    else if (rk.ph === 'b') rkBan = { txt: 'Vòng ' + rk.rd + ': ' + (rk.w === me ? 'Bạn thắng!' : rkName(rk.w) + ' thắng!') + '\nTỉ số ' + sc[me] + ' – ' + sc[opp], until: now + l };
+    else rkBan = { txt: 'Vòng ' + rk.rd + ' — Bắt đầu!', until: now + 1500 };
+    rkLast = { ph: rk.ph, rd: rk.rd };
+  }
+  const dcMs = rkDc.dc[opp] > 0 ? rkDc.dc[opp] - (now - rkDc.at) : 0;
+  const t = reconn ? 'Mất kết nối. Đang kết nối lại...' : dcMs > 0 ? 'Đối thủ mất kết nối. Chờ ' + Math.ceil(dcMs / 1000) + ' giây...' : now < rkBan.until ? rkBan.txt : '';
+  if (t) { if (ban.textContent !== t) ban.textContent = t; ban.style.whiteSpace = 'pre-line'; ban.style.display = 'block'; } else ban.style.display = 'none';
+  // rương: chỉ trong Khu an toàn; bảng tỉ số hiện bên cạnh
+  chest.classList.add('rk');
+  if (chest.classList.contains('on')) {
+    if (rk.ph !== 's') chest.classList.remove('on');
+    else if (l < 400) $('bDone').click(); // sắp hết giờ: tự lưu lựa chọn rồi đóng rương
+    const p = '<div style="color:#ffd23f">TỈ SỐ</div><div>' + esc(rkName(me)) + '</div><div class="sc">' + sc[me] + ' – ' + sc[opp] + '</div><div>' + esc(rkName(opp)) + '</div><div>Vòng ' + Math.max(1, rk.rd) + '/3</div><div style="margin-top:6px">' + (rk.ph === 's' ? 'Khu an toàn<br><b style="font-size:18px">' + fmtT(l) + '</b>' : '') + '</div>';
+    if (p !== rkPanelHtml) { rkPanelHtml = p; $('rkPanel').innerHTML = p; }
+  }
+}
+
 showChar();
 
 requestAnimationFrame(frame);
