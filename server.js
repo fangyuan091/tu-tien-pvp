@@ -51,14 +51,14 @@ const KT_MS = 45000, KT_CD = 30000, KT_R = 180, KT_KB = 160, KT_KB_STEPS = 12, S
 // Phòng tập, chế độ Active của hình nộm (bật/tắt bằng nút khi đứng trong tầm DUM_RANGE): có DUM_HP máu, đuổi theo với tốc độ DUM_SPEED, dừng ở khoảng cách DUM_STOP,
 // và khi đối thủ trong khoảng DUM_REACH thì đánh thường gây DUM_DMG sát thương mỗi DUM_ATK_MS (lần đầu cũng chờ ngần đó sau khi bật). Hết máu thì về lại chế độ thường ngay.
 const DUM_RANGE = 110, DUM_HP = 100, DUM_DMG = 1, DUM_SPEED = 150, DUM_STOP = 60, DUM_REACH = 80, DUM_ATK_MS = 1000;
-// Tinh Vẫn Hỏa (Nguyên Tố > Hỏa): triệu hồi MỘT ngọn lửa quỷ đỏ thẫm lơ lửng bên cạnh người tung, bám theo họ đúng TV_MS (10 giây) rồi tự tan. Hồi chiêu đúng TV_CD (17 giây, tính từ lúc tung).
-// Mọi mốc thời gian đếm theo BƯỚC mô phỏng (1 bước = STEP ms) nên chính xác và dừng cùng trận khi Ranked tạm dừng: 10s = 600 bước, 0,5s = 30 bước, 0,9s = 54 bước, 5s = 300 bước, 1s = 60 bước.
+// Tinh Vẫn Hỏa (Nguyên Tố > Hỏa): triệu hồi MỘT ngọn lửa quỷ đỏ thẫm lơ lửng bên cạnh người tung, bám theo họ đúng TV_MS (10 giây) rồi tự tan. Hồi chiêu đúng TV_CD (22 giây, tính từ lúc tung).
+// Mọi mốc thời gian đếm theo BƯỚC mô phỏng (1 bước = STEP ms) nên chính xác và dừng cùng trận khi Ranked tạm dừng: 10s = 600 bước, 0,5s = 30 bước, 1,2s = 72 bước, 3,5s = 210 bước, 1s = 60 bước.
 // Trong lúc có hiệu ứng: cứ đúng TV_SHOOT_STEPS bước ngọn lửa bắn 1 đạn lửa về phía đối thủ (mốc đầu tiên sau 0,5s; mốc rơi đúng lúc hết hạn vẫn bắn nên tổng 20 đạn). Mỗi đạn có đồng hồ riêng: cứ đúng TV_TURN_STEPS bước kể từ lúc bắn lại chốt MỘT lần hướng mới theo vị trí mới nhất của đối thủ, giữa hai lần bay thẳng;
-// sống tối đa TV_LIFE_STEPS bước kể từ lúc bắn; chạm mặt trong của tường (HT_WALL, cùng tường với Huyết Tiễn) hoặc trúng người thì biến mất ngay. Hết 10 giây thì ngừng bắn nhưng các đạn đã bắn vẫn bay tiếp tới khi chạm tường / hết 5 giây của riêng chúng.
+// sống tối đa TV_LIFE_STEPS bước kể từ lúc bắn; chạm mặt trong của tường (HT_WALL, cùng tường với Huyết Tiễn) hoặc trúng người thì biến mất ngay. Hết 10 giây thì ngừng bắn nhưng các đạn đã bắn vẫn bay tiếp tới khi chạm tường / hết 3,5 giây của riêng chúng.
 // Hồi máu: cứ TV_HEAL_STEPS bước hồi TV_HEAL HP (qua heal() nên không vượt MAXHP), bộ đếm riêng của kỹ năng này (không dùng chung với Sinh Mộc / Tam Khí). Hiệu ứng trạng thái 'tinh_van' chỉ để hiển thị thời gian còn lại; hạn của nó luôn được kéo theo bộ đếm bước.
 // Sát thương gốc TV_DMG đi qua dmg() như mọi đòn khác (Khí Thuẫn chặn được, buff tăng sát thương như Khí Lực vẫn áp dụng). Đạn gửi cho client dạng đường bay rút gọn (chỉ các đỉnh còn nằm trong TV_KEEP ms gần nhất) + điểm kết thúc, gửi lặp trong TV_LINGER ms, client nhận diện bằng mã nên không phát trùng.
-const TV_CD = 17000, TV_MS = 10000, TV_STEPS = Math.round(TV_MS / STEP), TV_SHOOT_STEPS = Math.round(500 / STEP), TV_TURN_STEPS = Math.round(900 / STEP), TV_LIFE_STEPS = Math.round(5000 / STEP), TV_HEAL_STEPS = Math.round(1000 / STEP);
-const TV_DMG = 4, TV_HEAL = 1, TV_SPEED = FIREBALL_SPEED, TV_HALFW = 9, TV_TRAIL = 450, TV_KEEP = TV_TRAIL + 150, TV_LINGER = 1300;
+const TV_CD = 22000, TV_MS = 10000, TV_STEPS = Math.round(TV_MS / STEP), TV_SHOOT_STEPS = Math.round(500 / STEP), TV_TURN_STEPS = Math.round(1200 / STEP), TV_LIFE_STEPS = Math.round(3500 / STEP), TV_HEAL_STEPS = Math.round(1000 / STEP);
+const TV_DMG = 3, TV_HEAL = 1, TV_SPEED = FIREBALL_SPEED, TV_HALFW = 9, TV_TRAIL = 450, TV_KEEP = TV_TRAIL + 150, TV_LINGER = 1300;
 const TV_OFF_X = 30, TV_OFF_Y = -14, TV_FOLLOW = 9, TV_SIDE_EDGE = 70; // ngọn lửa nằm lệch TV_OFF_X sang bên và TV_OFF_Y lên trên người tung; bám mượt (TV_FOLLOW = độ nhạy, 1/giây); gần tường (TV_SIDE_EDGE) thì đổi sang bên kia
 const POISON_HITS_OWNER = false; // Độc Địa có gây sát thương cho chính người dùng không
 // ---- Ranked PvP (server quyết định toàn bộ: phòng, trạng thái trận, kết quả vòng, điểm) ----
@@ -81,7 +81,7 @@ const SK = {
   huyettien: { name: 'Huyết Tiễn', cd: HT_CD, desc: 'Bắn mũi tên máu về phía đối thủ. Cứ 0,5 giây tên đổi hướng một lần theo vị trí mới nhất của đối thủ, giữa hai lần bay thẳng. Trúng gây 20 sát thương. Tồn tại 5 giây, chạm tường thì biến mất. Hồi chiêu 8 giây.' },
   khithuan: { name: 'Khí Thuẫn', cd: KT_CD, desc: 'Tạo khiên khí trong 45 giây, chặn trọn 1 lần sát thương rồi phát nổ: đẩy lùi và làm choáng đối thủ ở gần trong 1,5 giây. Không cộng dồn, dùng lại thì làm mới thời gian. Hồi chiêu 30 giây.' },
   tuyettan: { name: 'Tuyết Tẫn Phá Thiên', cd: TT_CD, desc: 'Giữ nút để triệu hồi nỏ băng và kéo để ngắm (lúc ngắm đứng yên), thả ra để bắn một mũi tên băng cực nhanh bay thẳng, nhanh gấp 4,8 lần Huyết Tiễn. Trúng người gây 45 sát thương và đóng băng đối thủ trong 1,5 giây (không đi lại hay dùng kỹ năng được), bao bọc bằng gai băng; chạm tường thì biến mất. Hồi chiêu 15 giây.' },
-  tinhvan:  { name: 'Tinh Vẫn Hỏa', cd: TV_CD, desc: 'Triệu hồi một ngọn lửa quỷ đỏ thẫm bay lơ lửng bên cạnh và bám theo bạn trong 10 giây. Cứ 0,5 giây ngọn lửa tự bắn một đạn lửa về phía đối thủ (gây 4 sát thương, cứ 0,9 giây đổi hướng một lần theo vị trí mới nhất của đối thủ, tồn tại 5 giây, chạm tường thì biến mất). Trong lúc đó bạn hồi 1 HP mỗi giây. Hết 10 giây thì ngừng bắn, các đạn đã bắn vẫn bay tiếp. Hồi chiêu 17 giây.' },
+  tinhvan:  { name: 'Tinh Vẫn Hỏa', cd: TV_CD, desc: 'Triệu hồi một ngọn lửa quỷ đỏ thẫm bay lơ lửng bên cạnh và bám theo bạn trong 10 giây. Cứ 0,5 giây ngọn lửa tự bắn một đạn lửa về phía đối thủ (gây 3 sát thương, cứ 1,2 giây đổi hướng một lần theo vị trí mới nhất của đối thủ, tồn tại 3,5 giây, chạm tường thì biến mất). Trong lúc đó bạn hồi 1 HP mỗi giây. Hết 10 giây thì ngừng bắn, các đạn đã bắn vẫn bay tiếp. Hồi chiêu 22 giây.' },
   tamkhi:   { name: 'Tam Khí Quy Lai', cd: 15000, desc: 'Hồi ngay 50 HP, sau đó mất dần 6 HP mỗi 1,5 giây (tổng mất tối đa 60 HP, không tự gây chết). Tăng 50% sát thương gây ra trong 7 giây. Hồi chiêu 15 giây.' }
 };
 
@@ -943,7 +943,7 @@ function tvStep(room, p) {
   if (t.left <= 0) tvStop(p);    // đủ 10 giây: ngừng bắn + ngừng hồi ngay; đạn đã bắn vẫn nằm trong room.proj
 }
 function tvEndB(room, b, t, why) { b.e = [t, b.x, b.y, why]; room.tvEnd.push(b); return false; }
-// Một bước bay; trả về false khi đạn kết thúc ('hit' trúng người, 'wall' chạm tường, 'life' hết 5 giây). Đạn không bao giờ ra khỏi đấu trường: bị cắt đúng tại mặt trong của tường.
+// Một bước bay; trả về false khi đạn kết thúc ('hit' trúng người, 'wall' chạm tường, 'life' hết 3,5 giây). Đạn không bao giờ ra khỏi đấu trường: bị cắt đúng tại mặt trong của tường.
 function tvFly(room, b, dt) {
   let nx = b.x + b.vx * dt, ny = b.y + b.vy * dt;
   const f = htClip(b.x, b.y, nx, ny);
@@ -959,7 +959,7 @@ function tvFly(room, b, dt) {
   }
   if (f < 1) return tvEndB(room, b, room.simT - STEP * (1 - f), 'wall');
   if (b.age >= TV_LIFE_STEPS) return tvEndB(room, b, room.simT, 'life');
-  if (b.age % TV_TURN_STEPS === 0) { // đúng mỗi 0,9s kể từ lúc bắn: chốt hướng mới theo vị trí đối thủ lúc này
+  if (b.age % TV_TURN_STEPS === 0) { // đúng mỗi 1,2s kể từ lúc bắn: chốt hướng mới theo vị trí đối thủ lúc này
     const t = htTarget(room, b.o), dx = t ? t.x - b.x : 0, dy = t ? t.y - b.y : 0, d = Math.hypot(dx, dy);
     if (d >= 1) { b.vx = dx / d * TV_SPEED; b.vy = dy / d * TV_SPEED; } // không có mục tiêu / nằm đúng trên mục tiêu: giữ hướng cũ
     b.s.push([room.simT, b.x, b.y, Math.atan2(b.vy, b.vx)]);

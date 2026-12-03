@@ -1512,7 +1512,7 @@ function drawHtHead(T) {
 }
 
 // ================= TINH VẪN HỎA: ngọn lửa quỷ bên cạnh người tung + đạn lửa tự bắn =================
-// Server gửi: p.tv = [x, y, ms còn lại] của ngọn lửa (0 = không có) trong từng người của snapshot, và S.tv = [[mã, người bắn, thời điểm bắn, [[thời điểm, x, y, góc]] (đỉnh gần đây: điểm bắn + mỗi lần đổi hướng 0,9s), 0 | [thời điểm kết thúc, x, y, 'hit'|'wall'|'life']]].
+// Server gửi: p.tv = [x, y, ms còn lại] của ngọn lửa (0 = không có) trong từng người của snapshot, và S.tv = [[mã, người bắn, thời điểm bắn, [[thời điểm, x, y, góc]] (đỉnh gần đây: điểm bắn + mỗi lần đổi hướng 1,2s), 0 | [thời điểm kết thúc, x, y, 'hit'|'wall'|'life']]].
 // Mọi hình ảnh (vị trí, vệt, hoạt ảnh bắn, đổi hướng, kết thúc, hoạt ảnh triệu hồi / tan) được TÍNH từ dữ liệu này theo thời điểm nội suy V.t (cùng mốc với đối thủ và số sát thương) nên các máy giống nhau.
 // Hoạt ảnh triệu hồi lấy theo tuổi của hiệu ứng (G.TV_MS - ms còn lại) nên không lệch giữa các máy. Phần lơ lửng / nhấp nháy / khói chỉ là trang trí thuần hình ảnh; sát thương, hồi máu, thời gian do server quyết định.
 // Bảng sprite lấy từ ảnh tham chiếu (đã tách nền, thu về lưới pixel game; 40 khung): hàng 0 = triệu hồi từ mặt đất (9), 1 = ngọn lửa lơ lửng lặp (9), 2 = tan biến (7), 3 = đạn lửa: khung 0-2 lúc bắn, 3-5 lúc bay, 6-7 co lại (8), 4 = nổ va chạm / tan thành tàn lửa (7).
@@ -1571,7 +1571,7 @@ function tvCollect(V, T, pos) {
       tvSeen.set(id, v = { tt: t0, ended: false });
       if (vt - t0 < 250 && Math.abs(s[0][0] - t0) < 1) { const x = s[0][1] / 4, y = s[0][2] / 4; rings.push({ x, y, t0: T, c: '#ff2a3a', r0: 2, r1: 10, life: 260 }, { x, y, t0: T, c: '#fff', r0: 1, r1: 6, life: 160 }); burst(x, y, 9, 48, TV_COLS, 300, 1); }
     }
-    for (let k = 0; k < s.length; k++) { // vừa qua một mốc đổi hướng 0,9s
+    for (let k = 0; k < s.length; k++) { // vừa qua một mốc đổi hướng 1,2s
       const tv = s[k][0];
       if (tv > v.tt && tv <= vt) { v.tt = tv; if (vt - tv < 200) { const x = s[k][1] / 4, y = s[k][2] / 4; rings.push({ x, y, t0: T, c: '#fff', r0: 1, r1: 7, life: 180 }, { x, y, t0: T, c: '#ff2a3a', r0: 2, r1: 11, life: 280 }); burst(x, y, 6, 40, TV_COLS, 260, 1); } }
     }
