@@ -64,17 +64,17 @@ const TV_OFF_X = 30, TV_OFF_Y = -14, TV_FOLLOW = 9, TV_SIDE_EDGE = 70; // ngọn
 // Đối thủ (không phải chủ hạt) chạm hạt (khoảng cách <= FS_TOUCH + R) thì hạt nổ ngay và gây FS_DMG sát thương nhỏ (đi qua dmg() như mọi đòn khác). Tối đa FS_MAX hạt cùng lúc mỗi phòng, đầy thì hạt cũ nhất bị gỡ.
 // Giao diện cho kỹ năng: fsSpawn (SINH hạt tại vị trí bất kỳ), fsQuery (tìm hạt trong tầm), fsAbsorb (HẤP THỤ: gỡ tối đa N hạt gần nhất trong tầm, trả về danh sách để kỹ năng tự tính cường hóa), fsRemove. Công thức cường hóa nằm trong từng kỹ năng, không nằm ở đây.
 // Mỗi hạt chỉ có MỘT kết cục (nổ / hết hạn / bị hấp thụ / bị đẩy khỏi giới hạn): fsRemove gỡ hạt khỏi danh sách trước rồi mới xử lý nên không thể xử lý lần hai. Client nhận danh sách hạt đang có + các hạt vừa kết thúc (gửi lặp trong FS_LINGER ms, nhận diện bằng mã).
-const FS_MAX = 320, FS_TOUCH = 24, FS_DMG = 2, FS_LINGER = 1300;
+const FS_MAX = 80, FS_TOUCH = 24, FS_DMG = 2, FS_LINGER = 1300;
 // Hỏa Long Đạn (thay thế Hỏa Cầu, vẫn là kỹ năng 'fireball': giữ ô, phím, hồi chiêu chung CD, sát thương 20, tốc độ FIREBALL_SPEED, tầm trúng R + 70 và thời gian bay 1,5s như Hỏa Cầu cũ).
 // Đầu rồng lửa bay thẳng. Mỗi bước quét cả đoạn đường vừa đi (không xuyên người). Chỉ có MỘT kết cục: trúng người (sát thương + nổ + đẩy lùi HL_KB đơn vị trong HL_KB_STEPS bước, rồi sinh đúng MỘT Hỏa Chủng sống HL_SEED_MS tại điểm nổ)
 // hoặc chạm tường (mặt trong của tường HT_WALL, cùng tường với Huyết Tiễn): chỉ nổ tan, không sát thương, không đẩy, không Hỏa Chủng. Hết HL_LIFE_STEPS bước thì tan. Cùng một bước vừa chạm người vừa chạm tường thì cái nào gặp trước trên đường bay thắng (bằng nhau: người).
 const HL_SPEED = FIREBALL_SPEED, HL_DMG = 20, HL_HIT = 70, HL_LIFE_STEPS = Math.round(1500 / STEP), HL_KB = 90, HL_KB_STEPS = 12, HL_SEED_MS = 10000, HL_LINGER = 1300;
 // Phượng Dực Thiển (Hỏa): niệm PD_CAST_STEPS bước rồi nổ nhỏ quanh người (PD_EXP_DMG sát thương + đẩy lùi PD_EXP_KB, KHÔNG choáng), sau đó có cánh lửa trong PD_MS ms:
-// tốc độ hiện tại x PD_SPEED, hồi PD_HEAL mỗi PD_HEAL_STEPS bước, cứ PD_SPACING đơn vị đã đi (thế giới) để lại một đoạn vệt lửa sống PD_TRAIL_MS ms (đối thủ đứng lên chịu PD_TRAIL_DMG mỗi PD_TICK_MS),
+// tốc độ hiện tại x PD_SPEED, hồi PD_HEAL mỗi PD_HEAL_STEPS bước, cứ PD_SPACING đơn vị đã đi (thế giới, 120 = 30 pixel màn hình) để lại một mảng lửa cháy sống PD_TRAIL_MS ms (đối thủ đứng lên chịu PD_TRAIL_DMG mỗi PD_TICK_MS),
 // mỗi đoạn vệt sinh đúng MỘT Hỏa Chủng qua fsSpawn (độc lập với đoạn vệt). Chạm người đối thủ: PD_HIT_DMG sát thương một lần mỗi lần tiếp xúc (phải tách ra rồi chạm lại), có nổ nhỏ, không sinh Hỏa Chủng.
 const PD_CD = 20000, PD_CAST_STEPS = 30, PD_MS = 10000, PD_SPEED = 1.4, PD_HEAL = 1, PD_HEAL_STEPS = 30;
 const PD_EXP_R = 90, PD_EXP_DMG = 5, PD_EXP_KB = 60, PD_EXP_KB_STEPS = 8;
-const PD_SPACING = 20, PD_TRAIL_MS = 7000, PD_TRAIL_R = 24, PD_TRAIL_DMG = 2, PD_TICK_MS = 500, PD_TICK_STEPS = Math.round(PD_TICK_MS / STEP), PD_HIT_DMG = 3, PD_HIT_DIST = 2 * R, PD_LINGER = 1300;
+const PD_SPACING = 120, PD_TRAIL_MS = 7000, PD_TRAIL_R = 40, PD_TRAIL_DMG = 2, PD_TICK_MS = 500, PD_TICK_STEPS = Math.round(PD_TICK_MS / STEP), PD_HIT_DMG = 5, PD_HIT_DIST = 2 * R, PD_LINGER = 1300;
 const POISON_HITS_OWNER = false; // Độc Địa có gây sát thương cho chính người dùng không
 // ---- Ranked PvP (server quyết định toàn bộ: phòng, trạng thái trận, kết quả vòng, điểm) ----
 // Power Rating: mỗi tài khoản bắt đầu RATING_START điểm, tối thiểu 0. Thắng 2-0: +2, thắng 2-1: +1, thua 0-2: -2, thua 1-2: -1. Trận thường không bao giờ đổi điểm.
@@ -97,7 +97,7 @@ const SK = {
   khithuan: { name: 'Khí Thuẫn', cd: KT_CD, desc: 'Tạo khiên khí trong 45 giây, chặn trọn 1 lần sát thương rồi phát nổ: đẩy lùi và làm choáng đối thủ ở gần trong 1,5 giây. Không cộng dồn, dùng lại thì làm mới thời gian. Hồi chiêu 30 giây.' },
   tuyettan: { name: 'Tuyết Tẫn Phá Thiên', cd: TT_CD, desc: 'Giữ nút để triệu hồi nỏ băng và kéo để ngắm (lúc ngắm đứng yên), thả ra để bắn một mũi tên băng cực nhanh bay thẳng, nhanh gấp 4,8 lần Huyết Tiễn. Trúng người gây 45 sát thương và đóng băng đối thủ trong 1,5 giây (không đi lại hay dùng kỹ năng được), bao bọc bằng gai băng; chạm tường thì biến mất. Hồi chiêu 15 giây.' },
   tinhvan:  { name: 'Tinh Vẫn Hỏa', cd: TV_CD, desc: 'Triệu hồi một ngọn lửa quỷ đỏ thẫm bay lơ lửng bên cạnh và bám theo bạn trong 10 giây. Cứ 0,5 giây ngọn lửa tự bắn một đạn lửa về phía đối thủ (gây 3 sát thương, cứ 1,2 giây đổi hướng một lần theo vị trí mới nhất của đối thủ, tồn tại 3,5 giây, chạm tường thì biến mất). Trong lúc đó bạn hồi 1 HP mỗi giây. Hết 10 giây thì ngừng bắn, các đạn đã bắn vẫn bay tiếp. Hồi chiêu 22 giây.' },
-  phuongduc: { name: 'Phượng Dực Thiển', cd: PD_CD, desc: 'Niệm 0,5 giây rồi nổ nhỏ quanh người (5 sát thương, đẩy lùi, không choáng). Sau đó có cánh lửa 10 giây: tăng 40% tốc độ hiện tại, hồi 1 HP mỗi 0,5 giây, để lại vệt lửa (mỗi 20 đơn vị đi được; vệt tồn tại 7 giây, đối thủ đứng lên chịu 2 sát thương mỗi 0,5 giây) và mỗi đoạn vệt sinh một Hỏa Chủng. Xuyên qua đối thủ được, chạm người gây 3 sát thương mỗi lần tiếp xúc. Vẫn dùng được kỹ năng khác; không miễn nhiễm sát thương hay khống chế.' },
+  phuongduc: { name: 'Phượng Dực Thiển', cd: PD_CD, desc: 'Niệm 0,5 giây rồi nổ nhỏ quanh người (5 sát thương, đẩy lùi, không choáng). Sau đó có cánh lửa 10 giây: tăng 40% tốc độ hiện tại, hồi 1 HP mỗi 0,5 giây, để lại các mảng lửa cháy (mỗi 30 pixel đi được một mảng; mảng tồn tại 7 giây, đối thủ đứng lên chịu 2 sát thương mỗi 0,5 giây) và mỗi mảng lửa mới sinh đúng một Hỏa Chủng. Xuyên qua đối thủ được; chính thân bạn chạm người đối thủ gây 5 sát thương mỗi lần tiếp xúc. Vẫn dùng được kỹ năng khác; không miễn nhiễm sát thương hay khống chế.' },
   tamkhi:   { name: 'Tam Khí Quy Lai', cd: 15000, desc: 'Hồi ngay 50 HP, sau đó mất dần 6 HP mỗi 1,5 giây (tổng mất tối đa 60 HP, không tự gây chết). Tăng 50% sát thương gây ra trong 7 giây. Hồi chiêu 15 giây.' }
 };
 
@@ -1151,7 +1151,7 @@ function pdStep(room, p) {
     while (t.acc >= PD_SPACING) {
       t.acc -= PD_SPACING;
       const x = p.x - ux * t.acc, y = p.y - uy * t.acc;   // điểm chạm mốc nằm trên đoạn vừa đi
-      room.trails.push({ id: room.nextId++, o: p.i, x, y, t0: room.simT, left: Math.round(PD_TRAIL_MS / STEP) });
+      room.trails.push({ id: room.nextId++, o: p.i, x, y, t0: room.simT, left: Math.round(PD_TRAIL_MS / STEP), armed: room.players.map(q => Math.hypot(q.x - x, q.y - y) > PD_TRAIL_R) }); // armed: người đang đứng sẵn trong mảng lúc sinh (ví dụ đang va chạm với chủ) chỉ chịu sát thương mảng sau khi đã ra ngoài rồi vào lại
       fsSpawn(room, x, y, { owner: p.i, src: 'pd' });     // đúng MỘT Hỏa Chủng, vòng đời chung 10 giây, độc lập với đoạn vệt
     }
   }
@@ -1171,12 +1171,13 @@ function pdStep(room, p) {
 function ptStep(room) {                // vệt lửa: hết hạn thì gỡ (cũ nhất trước); đối thủ đứng lên chịu PD_TRAIL_DMG, tối đa một lần mỗi PD_TICK_MS cho mỗi cặp (chủ, nạn nhân)
   if (room.rk && room.rk.phase !== 'round') return;
   room.trails = room.trails.filter(s => --s.left > 0);
+  for (const s of room.trails) for (const q of room.players) if (!s.armed[q.i] && Math.hypot(q.x - s.x, q.y - s.y) > PD_TRAIL_R) s.armed[q.i] = true;   // đã ra khỏi mảng: từ nay mới tính
   for (const q of room.players) {
     if (q.dead) continue;
     q.ptAt = q.ptAt || [0, 0];
     for (let o = 0; o < room.players.length; o++) {
       if (o === q.i || room.steps < q.ptAt[o]) continue;
-      if (!room.trails.some(s => s.o === o && Math.hypot(q.x - s.x, q.y - s.y) <= PD_TRAIL_R)) continue;
+      if (!room.trails.some(s => s.o === o && Math.hypot(q.x - s.x, q.y - s.y) <= PD_TRAIL_R && s.armed[q.i])) continue;
       q.ptAt[o] = room.steps + PD_TICK_STEPS;   // đếm theo bước nguyên: đúng 30 bước = 0,5 giây, không lệch số thực
       dmg(room, q, PD_TRAIL_DMG, 'pdt', room.players[o]);
     }
