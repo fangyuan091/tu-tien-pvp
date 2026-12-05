@@ -85,6 +85,21 @@ const LN_ANIM_MS = 900, LN_ANIM_STEPS = Math.max(1, Math.round(LN_ANIM_MS / STEP
 const PD_CD = 20000, PD_CAST_STEPS = 30, PD_MS = 10000, PD_SPEED = 1.4, PD_HEAL = 1, PD_HEAL_STEPS = 30;
 const PD_EXP_R = 90, PD_EXP_DMG = 5, PD_EXP_KB = 60, PD_EXP_KB_STEPS = 8;
 const PD_SPACING = 120, PD_TRAIL_MS = 7000, PD_TRAIL_R = 40, PD_FLAME_SPACING = 60, PD_FLAME_R = 30, PD_TRAIL_DMG = 2, PD_TICK_MS = 500, PD_TICK_STEPS = Math.round(PD_TICK_MS / STEP), PD_HIT_DMG = 5, PD_HIT_DIST = 2 * R, PD_LINGER = 1300;
+// Thái Hư Thiên Phượng Ấn (Nguyên Tố > Hỏa): buff tự thân. Niệm TH_CAST_MS (hủy nếu chết / choáng / băng / bị đẩy lùi / hết vòng, hủy thì không tính hồi chiêu; hồi chiêu TH_CD tính khi niệm xong, như Phượng Dực Thiển) rồi có Thiên Phượng TH_MS.
+// FIRE_SKILLS = id các kỹ năng đăng ký ở nhánh Hỏa (khớp TREE.hoa.sk ở client). Chỉ sát thương do chính các kỹ năng này gây ra (truyền id qua thBegin) mới kích hoạt cơ chế bên dưới; KHÔNG xét loại sát thương hay hiệu ứng hình ảnh.
+// Hỏa Chủng (fsStep) là cơ chế dùng chung của hệ Hỏa chứ không phải kỹ năng nên KHÔNG thuộc phạm vi này.
+// "Sự kiện sát thương" (fe, thBegin -> dmg(..., fe) -> thEnd): một đòn / một vụ nổ / một nhịp, dù trúng bao nhiêu mục tiêu. Các sự kiện được xử lý tuần tự, xong hẳn mới tới sự kiện sau nên không thể tính trùng.
+//   Chỉ tính khi có ít nhất một mục tiêu bị trúng thật (dmg() trả true: không bị Khí Thuẫn chặn, không ở ngoài vòng đấu Ranked).
+//   Hệ số sát thương chốt MỘT lần lúc bắt đầu sự kiện: 1 + TH_DMG_BONUS (nếu Thiên Phượng còn) + TH_STACK_BONUS x số tầng (tầng còn hạn thì vẫn cộng dù Thiên Phượng đã hết); nhân với các hệ số buff khác (Khí Lực...).
+//   Lúc kết thúc sự kiện (chỉ khi Thiên Phượng còn lúc bắt đầu): hồi TH_LIFESTEAL x tổng sát thương THẬT trên mọi mục tiêu (qua heal(): không vượt MAXHP).
+//   Tầng Thiên Hỏa: mỗi sự kiện +1 tầng (tối đa TH_STACK_MAX), làm mới hạn TH_STACK_MS của mọi tầng, kéo dài Thiên Phượng thêm TH_EXT_MS (không giới hạn). Chỉ nhận tầng khi Thiên Phượng còn.
+//   Đủ TH_STACK_MAX tầng: sự kiện trúng kế tiếp (kể cả khi Thiên Phượng đã hết) tiêu hết tầng (sự kiện đó không nhận thêm tầng) và nổ thêm TH_BOOM_DMG sát thương lên mục tiêu trúng đầu tiên, đúng một lần; vụ nổ không nhân hệ số Thiên Phượng / tầng (TH_BOOM_SCALED = true để nhân), không sinh tầng, không tự kích lại.
+//   Đếm giờ theo BƯỚC mô phỏng (dừng cùng trận Ranked khi tạm dừng). Chết / hồi sinh / hết vòng: mất cả Thiên Phượng lẫn tầng.
+const FIRE_SKILLS = new Set(['fireball', 'tinhvan', 'phuongduc', 'honglien', 'thaihu']);
+const TH_CD = 100000, TH_MS = 45000, TH_CAST_MS = 500, TH_CAST_STEPS = Math.max(1, Math.round(TH_CAST_MS / STEP)), TH_STEPS = Math.round(TH_MS / STEP);
+const TH_DMG_BONUS = 0.30, TH_LIFESTEAL = 0.5;
+const TH_STACK_MAX = 10, TH_STACK_BONUS = 0.02, TH_STACK_MS = 30000, TH_STACK_STEPS = Math.round(TH_STACK_MS / STEP), TH_EXT_MS = 4000, TH_EXT_STEPS = Math.round(TH_EXT_MS / STEP);
+const TH_BOOM_DMG = 30, TH_BOOM_SCALED = false, TH_LINGER = 1300;
 const POISON_HITS_OWNER = false; // Độc Địa có gây sát thương cho chính người dùng không
 // ---- Ranked PvP (server quyết định toàn bộ: phòng, trạng thái trận, kết quả vòng, điểm) ----
 // Power Rating: mỗi tài khoản bắt đầu RATING_START điểm, tối thiểu 0. Thắng 2-0: +2, thắng 2-1: +1, thua 0-2: -2, thua 1-2: -1. Trận thường không bao giờ đổi điểm.
@@ -109,6 +124,7 @@ const SK = {
   tinhvan:  { name: 'Tinh Vẫn Hỏa', cd: TV_CD, desc: 'Triệu hồi một ngọn lửa quỷ đỏ thẫm bay lơ lửng bên cạnh và bám theo bạn trong 10 giây. Cứ 0,5 giây ngọn lửa tự bắn một đạn lửa về phía đối thủ (gây 3 sát thương, cứ 1,2 giây đổi hướng một lần theo vị trí mới nhất của đối thủ, tồn tại 3,5 giây, chạm tường thì biến mất). Trong lúc đó bạn hồi 1 HP mỗi giây. Hết 10 giây thì ngừng bắn, các đạn đã bắn vẫn bay tiếp. Hồi chiêu 22 giây.' },
   phuongduc: { name: 'Phượng Dực Thiển', cd: PD_CD, desc: 'Niệm 0,5 giây rồi nổ nhỏ quanh người (5 sát thương, đẩy lùi, không choáng). Sau đó có cánh lửa 10 giây: tăng 40% tốc độ hiện tại, hồi 1 HP mỗi 0,5 giây, để lại vệt đốm lửa nhỏ liên tục khi di chuyển (đứng yên thì chỉ một đốm tại chỗ) cùng các mảng lửa lớn (mỗi 30 pixel đi được một mảng; mảng tồn tại 7 giây, đối thủ đứng lên chịu 2 sát thương mỗi 0,5 giây) và mỗi mảng lửa mới sinh đúng một Hỏa Chủng. Xuyên qua đối thủ được; chính thân bạn chạm người đối thủ gây 5 sát thương mỗi lần tiếp xúc. Vẫn dùng được kỹ năng khác; không miễn nhiễm sát thương hay khống chế.' },
   honglien: { name: 'Hồng Liên Nghiệp Hỏa', cd: LN_CD, desc: 'Kéo để chọn hướng, thả ra để phóng một nụ sen lửa bay thẳng, tối đa 200 pixel. Nụ sen nổ ngay khi trúng người, chạm tường hoặc hết tầm: nở thành đóa sen lửa (bán kính 20 pixel), gây 25 sát thương một lần cho mỗi đối thủ trong vùng và đẩy lùi ra xa tâm nổ. Khi sen tàn để lại đúng 3 Hỏa Chủng xếp đều quanh tâm nổ (đối thủ chạm vào sẽ nổ, mất 2 HP). Vẫn di chuyển được khi ngắm. Hồi chiêu 8 giây.' },
+  thaihu:   { name: 'Thái Hư Thiên Phượng Ấn', cd: TH_CD, desc: 'Niệm 0,5 giây rồi kích hoạt Thiên Phượng trong 45 giây: mọi kỹ năng nhánh Hỏa gây thêm 30% sát thương và hút máu bằng 50% sát thương thật gây ra. Mỗi lần kỹ năng Hỏa gây sát thương thành công bạn nhận 1 tầng Thiên Hỏa (+2% sát thương, giữ 30 giây, mỗi tầng mới làm mới mọi tầng) và kéo dài Thiên Phượng thêm 4 giây. Đủ 10 tầng, đòn Hỏa trúng kế tiếp tiêu hết tầng và nổ thêm 30 sát thương lên mục tiêu. Hồi chiêu 100 giây.' },
   tamkhi:   { name: 'Tam Khí Quy Lai', cd: 15000, desc: 'Hồi ngay 50 HP, sau đó mất dần 6 HP mỗi 1,5 giây (tổng mất tối đa 60 HP, không tự gây chết). Tăng 50% sát thương gây ra trong 7 giây. Hồi chiêu 15 giây.' }
 };
 
@@ -139,6 +155,8 @@ const FX = {
   khi_thuan: { name: 'Khí Thuẫn', debuff: false, dur: KT_MS },
   tinh_van: { name: 'Tinh Vẫn Hỏa', debuff: false, dur: TV_MS }, // chỉ hiển thị thời gian còn lại (logic nằm ở p.tv, đếm theo bước)
   phuong_duc: { name: 'Phượng Dực Thiển', debuff: false, dur: PD_MS, mods: { speed: PD_SPEED } }, // logic ở p.pd (đếm theo bước); mods.speed nhân vào tốc độ hiện tại (hiệu ứng làm chậm sau này cũng chỉ cần khai báo mods.speed < 1)
+  thien_phuong: { name: 'Thiên Phượng', debuff: false, dur: TH_MS }, // chỉ hiển thị thời gian còn lại (logic ở p.th, đếm theo bước)
+  thien_hoa: { name: 'Thiên Hỏa', debuff: false, dur: TH_STACK_MS },   // chỉ hiển thị thời gian còn lại của các tầng (số tầng ở p.th.n)
   stun: { name: 'Choáng', debuff: true, dur: STUN_MS }   // không đi lại, lướt, đánh thường hay dùng kỹ năng được
 };
 const FX_PUBLIC = Object.fromEntries(Object.entries(FX).map(([id, d]) => [id, { name: d.name, debuff: !!d.debuff }]));
@@ -411,7 +429,7 @@ const send = (ws, o) => { if (ws.readyState === 1) ws.send(JSON.stringify(o)); }
 function mkRoom(pub, ranked) {
   let c;
   do { c = String(1000 + Math.floor(Math.random() * 9000)); } while (rooms.has(c));
-  const r = { code: c, pub, host: '', players: [], proj: [], htEnd: [], ttEnd: [], tvEnd: [], hlEnd: [], lotus: [], seeds: [], fsEnd: [], trails: [], pdFx: [], traps: [], blasts: [], zones: [], fx: [], ev: [], acc: 0, steps: 0, simT: 0, nextId: 1, chest: CHEST };
+  const r = { code: c, pub, host: '', players: [], proj: [], htEnd: [], ttEnd: [], tvEnd: [], hlEnd: [], lotus: [], seeds: [], fsEnd: [], trails: [], pdFx: [], thFx: [], traps: [], blasts: [], zones: [], fx: [], ev: [], acc: 0, steps: 0, simT: 0, nextId: 1, chest: CHEST };
   // rk: trạng thái trận Ranked. phase: wait (chờ đủ 2 người) -> ready (kiểm tra sẵn sàng) -> safe (khu an toàn 60s) -> round <-> between (nghỉ giữa vòng) -> over
   if (!ranked) r.sc = [0, 0]; // Phòng thường: tỉ số [người 0, người 1] (mỗi lần hạ gục +1; vượt 99 thì về 0-0). Ranked có bảng điểm vòng riêng (rk).
   if (ranked) r.rk = { phase: 'wait', score: [0, 0], round: 0, left: 0, w: -1, grace: [RK_GRACE_MS, RK_GRACE_MS], users: [], id: '', clear: false };
@@ -420,7 +438,7 @@ function mkRoom(pub, ranked) {
 }
 function spawn(p) {
   const s = p.home || SPAWN[p.i];
-  p.x = s.x; p.y = s.y; p.hp = MAXHP; p.frozen = 0; p.iceFz = 0; p.dead = 0; p.dash = null; p.tp = null; p.mx = p.my = 0; p.next = null; p.fx = []; p.swords = []; p.kk = null; p.kb = null; p.ttAim = false; p.tv = null; p.pd = null; p.pdc = null; p.ptAt = [0, 0];
+  p.x = s.x; p.y = s.y; p.hp = MAXHP; p.frozen = 0; p.iceFz = 0; p.dead = 0; p.dash = null; p.tp = null; p.mx = p.my = 0; p.next = null; p.fx = []; p.swords = []; p.kk = null; p.kb = null; p.ttAim = false; p.tv = null; p.pd = null; p.pdc = null; p.th = null; p.thc = null; p.ptAt = [0, 0];
 }
 function join(ws, room, prof) {
   const i = room.players.length;
@@ -478,7 +496,7 @@ function rkReady(ws, on) {
 // Đưa cả hai về điểm xuất phát: đầy máu, hết hiệu ứng, hồi chiêu về 0, xóa mọi đạn / vùng / hiệu ứng còn sót. Giữ nguyên kỹ năng đã chọn (p.sk, p.mv).
 function rkReset(room) {
   room.players.forEach(p => { spawn(p); p.cdAt = {}; p.dashAt = 0; p.atkAt = 0; p.dx = p.i ? -1 : 1; p.dy = 0; p.tj = (p.tj | 0) + 1; p.inAt = Date.now(); });
-  room.proj = []; room.zones = []; room.fx = []; room.htEnd = []; room.ttEnd = []; room.tvEnd = []; room.hlEnd = []; room.lotus = []; room.seeds = []; room.fsEnd = []; room.trails = []; room.pdFx = []; room.traps = []; room.blasts = []; room.ev = [];
+  room.proj = []; room.zones = []; room.fx = []; room.htEnd = []; room.ttEnd = []; room.tvEnd = []; room.hlEnd = []; room.lotus = []; room.seeds = []; room.fsEnd = []; room.trails = []; room.pdFx = []; room.thFx = []; room.traps = []; room.blasts = []; room.ev = [];
 }
 function rkBegin(room) {    // cả hai đã sẵn sàng: bắt đầu Khu an toàn (chỉ một lần cho cả trận)
   const rk = room.rk;
@@ -692,18 +710,20 @@ function heal(room, p, v, k) {                    // hồi tối đa v, không v
 // src: người gây sát thương (để áp hệ số buff/debuff). ev.v = sát thương thật, ev.b = sát thương gốc (chỉ gửi khi khác nhau; client dùng b để chọn hiệu ứng trúng đòn)
 function scoreKill(room, w) { if (++room.sc[w] > 99) room.sc = [0, 0]; } // quá 99 thì reset 0-0
 // Trả về: false = đòn không có hiệu lực (Ranked ngoài vòng đấu), 'blocked' = bị Khí Thuẫn chặn, true = đã trúng.
-function dmg(room, p, v, k, src) {   // k: loại đòn, để client chọn đúng hiệu ứng
+function dmg(room, p, v, k, src, fe) {   // k: loại đòn, để client chọn đúng hiệu ứng; fe: sự kiện sát thương Hỏa (thBegin) hoặc undefined
   if (room.rk && room.rk.phase !== 'round') return false;   // Ranked: chỉ gây sát thương trong vòng đấu (không phải Khu an toàn / giờ nghỉ / đã xong trận)
   if (ktAbsorb(room, p)) return 'blocked';      // Khí Thuẫn: không mất máu, không hiện số
   const base = v, was = p.hp;
-  if (src) v = Math.round(v * outMul(src, Date.now()));
-  if (!p.dummy || p.active) p.hp = Math.max(0, p.hp - v); // hình nộm ở chế độ thường bất tử: chỉ hiện số sát thương
+  if (src) v = Math.round(v * outMul(src, Date.now()) * (fe ? fe.mul : 1));
+  const real = !p.dummy || p.active;
+  if (real) p.hp = Math.max(0, p.hp - v); // hình nộm ở chế độ thường bất tử: chỉ hiện số sát thương
+  if (fe) { fe.dealt += real ? was - p.hp : v; fe.hits++; if (!fe.first) fe.first = p; } // sự kiện Hỏa: cộng sát thương thật (không tính phần thừa khi hạ gục) + đánh dấu mục tiêu trúng đầu tiên
   const ev = { x: p.x, y: p.y - R, v, c: 'd', k };
   if (v !== base) ev.b = base;
   room.ev.push(ev);
   if (p.hp === 0 && was > 0 && room.sc && !p.dummy) scoreKill(room, 1 - p.i); // phòng thường: hạ gục = +1 cho đối thủ
   if (p.hp === 0 && p.dummy) { setDummy(p, false); return true; } // hình nộm Active hết máu: về chế độ thường ngay, không có thời gian chết
-  if (p.hp === 0) { p.dead = Date.now() + (room.rk ? RK_BREAK_STEPS * STEP : RESPAWN); p.frozen = 0; p.iceFz = 0; p.mx = p.my = 0; p.dash = null; p.tp = null; p.fx = []; p.swords = []; p.kk = null; p.kb = null; p.ttAim = false; p.tv = null; p.pd = null; p.pdc = null; if (room.rk) rkKill(room, p); }
+  if (p.hp === 0) { p.dead = Date.now() + (room.rk ? RK_BREAK_STEPS * STEP : RESPAWN); p.frozen = 0; p.iceFz = 0; p.mx = p.my = 0; p.dash = null; p.tp = null; p.fx = []; p.swords = []; p.kk = null; p.kb = null; p.ttAim = false; p.tv = null; p.pd = null; p.pdc = null; p.th = null; p.thc = null; if (room.rk) rkKill(room, p); }
   return true;
 }
 function dSeg(px, py, x1, y1, x2, y2) {
@@ -990,7 +1010,7 @@ function tvFly(room, b, dt) {
   if (q) { // kết thúc tại điểm trên đường bay gần người trúng nhất; bị gỡ khỏi room.proj ngay nên mỗi đạn chỉ trúng đúng một lần
     const vx = nx - prev, vy = ny - prevY, l2 = vx * vx + vy * vy, u = l2 ? Math.max(0, Math.min(1, ((q.x - prev) * vx + (q.y - prevY) * vy) / l2)) : 0;
     b.x = prev + vx * u; b.y = prevY + vy * u;
-    dmg(room, q, TV_DMG, 'tv', b.o);
+    const fe = thBegin(room, b.o, 'tinhvan'); dmg(room, q, TV_DMG, 'tv', b.o, fe); thEnd(room, fe); // mỗi đạn = một sự kiện
     return tvEndB(room, b, room.simT - STEP * (1 - u * f), 'hit');
   }
   if (f < 1) return tvEndB(room, b, room.simT - STEP * (1 - f), 'wall');
@@ -1096,7 +1116,8 @@ function hlFly(room, b, dt) {
   return true;
 }
 function hlHitPlayer(room, b, q) {
-  const r = dmg(room, q, HL_DMG, 'hl', b.o);
+  const fe = thBegin(room, b.o, 'fireball'), r = dmg(room, q, HL_DMG, 'hl', b.o, fe);
+  thEnd(room, fe); // mỗi đạn = một sự kiện
   if (r === false) { b.e[3] = 'wall'; return; } // đòn không có hiệu lực (Ranked ngoài vòng đấu): chỉ tan, không đẩy, không Hỏa Chủng
   if (r === true && !q.dead) { // đẩy lùi khỏi tâm vụ nổ (bị Khí Thuẫn chặn thì khiên đã tự đẩy rồi, không đẩy thêm)
     let dx = q.x - b.x, dy = q.y - b.y, d = Math.hypot(dx, dy);
@@ -1144,11 +1165,12 @@ function lnBoom(room, b, t, why) {
   const owner = b.o, l = { id: b.id, o: owner.i, x: b.x, y: b.y, a: b.a, t0: t, why, x0: b.x0, y0: b.y0, tl: b.t0, left: LN_ANIM_STEPS, seeded: false, hit: new Set() };
   room.lotus.push(l);
   if (room.rk && room.rk.phase !== 'round') return false; // Ranked ngoài vòng đấu: chỉ hiệu ứng
+  const fe = thBegin(room, owner, 'honglien'); // cả vụ nổ (mọi mục tiêu) = một sự kiện
   for (const q of room.players) {
     if (q === owner || q.dead || l.hit.has(q)) continue;
     if (Math.hypot(q.x - l.x, q.y - l.y) > LN_R + R) continue;
     l.hit.add(q);                                            // đánh dấu trước khi gây sát thương: mỗi người chỉ một lần cho mỗi vụ nổ
-    const r = dmg(room, q, LN_DMG, 'ln', owner);
+    const r = dmg(room, q, LN_DMG, 'ln', owner, fe);
     if (r === true && !q.dead) {                             // đẩy lùi khỏi tâm vụ nổ (bị Khí Thuẫn chặn thì khiên đã tự đẩy, không đẩy thêm)
       let dx = q.x - l.x, dy = q.y - l.y, d = Math.hypot(dx, dy);
       if (d < 1) { dx = b.dx; dy = b.dy; d = 1; }
@@ -1156,6 +1178,7 @@ function lnBoom(room, b, t, why) {
       q.dash = null; q.tp = null; q.ttAim = false;
     }
   }
+  thEnd(room, fe);
   return false;
 }
 // Mỗi bước: hết hoạt ảnh thì sinh đúng LN_SEED_N Hỏa Chủng (một lần duy nhất cho mỗi vụ nổ); bản ghi được giữ LN_LINGER ms để client vẽ nốt.
@@ -1185,17 +1208,19 @@ function pdSync(room, p, now) {
 }
 function pdBurst(room, p) {            // nổ tròn nhỏ quanh người: sát thương + đẩy lùi ngắn, không choáng
   room.pdFx.push({ id: room.nextId++, k: 0, o: p.i, x: p.x, y: p.y, t: room.simT });
+  const fe = thBegin(room, p, 'phuongduc'); // cả vụ nổ (mọi mục tiêu) = một sự kiện
   for (const q of room.players) {
     if (q === p || q.dead) continue;
     let dx = q.x - p.x, dy = q.y - p.y, d = Math.hypot(dx, dy);
     if (d > PD_EXP_R + R) continue;
-    const r = dmg(room, q, PD_EXP_DMG, 'pd', p);
+    const r = dmg(room, q, PD_EXP_DMG, 'pd', p, fe);
     if (r === true && !q.dead) {       // bị Khí Thuẫn chặn thì khiên đã tự đẩy, không đẩy thêm
       if (d < 1) { dx = p.dx; dy = p.dy; d = Math.hypot(dx, dy) || 1; }
       q.kb = { dx: dx / d, dy: dy / d, n: 0, d: PD_EXP_KB, s: PD_EXP_KB_STEPS };
       q.dash = null; q.tp = null; q.ttAim = false;
     }
   }
+  thEnd(room, fe);
 }
 function pdAddTrail(room, p, x, y, k) {   // k 0 = mảng lớn, 1 = đốm nhỏ; armed: người đang đứng sẵn trong vùng lúc sinh (ví dụ đang va chạm với chủ) chỉ chịu sát thương sau khi đã ra ngoài rồi vào lại
   const r = k ? PD_FLAME_R : PD_TRAIL_R;
@@ -1255,7 +1280,8 @@ function pdStep(room, p) {
     const touching = !q.dead && Math.hypot(q.x - p.x, q.y - p.y) <= PD_HIT_DIST;
     if (touching && !t.touch[q.i]) {
       t.touch[q.i] = true;
-      if (dmg(room, q, PD_HIT_DMG, 'pdh', p) !== false) room.pdFx.push({ id: room.nextId++, k: 1, o: p.i, x: (p.x + q.x) / 2, y: (p.y + q.y) / 2, t: room.simT });
+      const fe = thBegin(room, p, 'phuongduc'), hr = dmg(room, q, PD_HIT_DMG, 'pdh', p, fe); thEnd(room, fe); // mỗi lần bắt đầu tiếp xúc = một sự kiện
+      if (hr !== false) room.pdFx.push({ id: room.nextId++, k: 1, o: p.i, x: (p.x + q.x) / 2, y: (p.y + q.y) / 2, t: room.simT });
     } else if (!touching) t.touch[q.i] = false;
   }
   if (--t.heal <= 0) { t.heal = PD_HEAL_STEPS; heal(room, p, PD_HEAL, 'pd'); }   // heal() không vượt MAXHP; vẫn hồi khi bị đánh
@@ -1272,9 +1298,69 @@ function ptStep(room) {                // vệt lửa: hết hạn thì gỡ (c�
       if (o === q.i || room.steps < q.ptAt[o]) continue;
       if (!room.trails.some(s => s.o === o && Math.hypot(q.x - s.x, q.y - s.y) <= (s.k ? PD_FLAME_R : PD_TRAIL_R) && s.armed[q.i])) continue;
       q.ptAt[o] = room.steps + PD_TICK_STEPS;   // đếm theo bước nguyên: đúng 30 bước = 0,5 giây, không lệch số thực
-      dmg(room, q, PD_TRAIL_DMG, 'pdt', room.players[o]);
+      const own = room.players[o], fe = thBegin(room, own, 'phuongduc'); dmg(room, q, PD_TRAIL_DMG, 'pdt', own, fe); thEnd(room, fe); // mỗi nhịp sát thương vệt lửa = một sự kiện
     }
   }
+}
+// ---- Thái Hư Thiên Phượng Ấn ----
+// Trạng thái: p.thc = { left } (đang niệm, bước còn lại); p.th = { left: bước Thiên Phượng còn lại, n: số tầng Thiên Hỏa, sl: bước còn lại của các tầng } (null = không có gì).
+// Mở sự kiện sát thương Hỏa cho người gây sát thương src bằng kỹ năng sid. Trả về null (không làm gì thêm) nếu sid không thuộc nhánh Hỏa hoặc src không có trạng thái Thái Hư.
+function thBegin(room, src, sid) {
+  const t = src && src.th;
+  if (!t || src.dead || !FIRE_SKILLS.has(sid)) return null;
+  const active = t.left > 0, n = t.sl > 0 ? t.n : 0;
+  return { src, th: t, active, mul: 1 + (active ? TH_DMG_BONUS : 0) + n * TH_STACK_BONUS, dealt: 0, hits: 0, first: null, done: false };
+}
+// Đóng sự kiện: đúng một lần (fe.done). Không có mục tiêu nào bị trúng thật thì không có gì xảy ra.
+function thEnd(room, fe) {
+  if (!fe || fe.done) return;
+  fe.done = true;
+  const src = fe.src, t = src.th;
+  if (!fe.hits || t !== fe.th || src.dead) return;   // trạng thái đã đổi (chết / hồi sinh): bỏ qua
+  if (t.n >= TH_STACK_MAX) {                         // đủ tầng: tiêu hết + nổ đúng một lần lên mục tiêu trúng đầu tiên
+    t.n = 0; t.sl = 0;
+    const q = fe.first;
+    room.thFx.push({ id: room.nextId++, k: 1, o: src.i, x: q.x, y: q.y, t: room.simT });
+    if (!q.dead) { if (!TH_BOOM_SCALED) fe.mul = 1; dmg(room, q, TH_BOOM_DMG, 'thb', src, fe); }
+  } else if (fe.active) {                            // +1 tầng, làm mới mọi tầng, kéo dài Thiên Phượng
+    t.n++; t.sl = TH_STACK_STEPS; t.left += TH_EXT_STEPS;
+  }
+  if (fe.active && TH_LIFESTEAL > 0 && !src.dead) heal(room, src, Math.round(fe.dealt * TH_LIFESTEAL), 'th');
+  thSync(room, src, Date.now());
+  if (t.left <= 0 && t.n <= 0) thStop(src);          // hết cả Thiên Phượng lẫn tầng (vừa nổ 10 tầng sau khi Thiên Phượng đã tan): dọn ngay
+}
+// Kéo hạn của hai hiệu ứng hiển thị theo bộ đếm bước (Ranked tạm dừng thì đồng hồ máy chạy tiếp nhưng bước thì không); gọi TRƯỚC tickFx mỗi bước và sau khi trạng thái đổi
+function thFxSync(room, p, id, steps, now) {
+  if (steps <= 0) return removeFx(p, id);
+  const ms = steps * STEP;
+  let e = p.fx.find(e => e.id === id);
+  if (!e) { applyFx(room, p, id, { dur: ms }); e = p.fx.find(e => e.id === id); if (!e) return; }
+  e.end = now + ms; if (e.dur < ms) e.dur = ms;
+}
+function thSync(room, p, now) {
+  const t = p.th; if (!t) return;
+  thFxSync(room, p, 'thien_phuong', t.left, now);
+  thFxSync(room, p, 'thien_hoa', t.n > 0 ? t.sl : 0, now);
+}
+function thStop(p) { p.th = null; removeFx(p, 'thien_phuong'); removeFx(p, 'thien_hoa'); }
+// Mỗi bước, sau pdStep: niệm, đếm giờ Thiên Phượng + các tầng
+function thStep(room, p) {
+  const now = Date.now(), live = !(room.rk && room.rk.phase !== 'round');
+  if (p.thc) {                                       // đang niệm: bị ngắt thì hủy, không tính hồi chiêu
+    if (p.dead || !live || p.kb || now < p.frozen || stunLeft(p, now)) p.thc = null;
+    else if (--p.thc.left <= 0) {
+      p.thc = null; p.cdAt.thaihu = now + TH_CD;     // hồi chiêu bắt đầu khi niệm xong
+      const t = p.th || (p.th = { left: 0, n: 0, sl: 0 });
+      t.left = TH_STEPS;
+      room.thFx.push({ id: room.nextId++, k: 0, o: p.i, x: p.x, y: p.y, t: room.simT });
+    }
+  }
+  const t = p.th; if (!t) return;
+  if (p.dead || !live) return thStop(p);
+  if (t.left > 0 && --t.left <= 0) room.thFx.push({ id: room.nextId++, k: 2, o: p.i, x: p.x, y: p.y, t: room.simT }); // Thiên Phượng tan (tầng còn hạn vẫn giữ)
+  if (t.sl > 0 && --t.sl <= 0) t.n = 0;
+  if (t.left <= 0 && t.n <= 0) return thStop(p);
+  thSync(room, p, now);
 }
 function cast(room, p, id, m) {
   const now = Date.now();
@@ -1354,6 +1440,7 @@ function step(room) {
   room.players.forEach(p => {
     pdSync(room, p, now); // Phượng Dực Thiển: như trên
     tvSync(p, now);       // Tinh Vẫn Hỏa: kéo hạn hiệu ứng hiển thị theo bước TRƯỚC khi tickFx xét hết hạn
+    thSync(room, p, now); // Thái Hư Thiên Phượng Ấn: như trên
     tickFx(room, p, now); // hiệu ứng trạng thái chạy cả lúc bị băng; chết thì đã bị xóa sạch
     if (p.ttAim && (p.dead || p.kb || now < p.frozen || stunLeft(p, now) || now - p.inAt > TT_AIM_TIMEOUT)) p.ttAim = false; // ngắm bị ngắt: không bắn, không hồi chiêu
     if (p.dummy && p.active) return dummyAct(room, p, now, dt);
@@ -1404,11 +1491,13 @@ function step(room) {
   if (room.tvEnd.length) room.tvEnd = room.tvEnd.filter(b => room.simT - b.e[0] < TV_LINGER);
   if (room.hlEnd.length) room.hlEnd = room.hlEnd.filter(b => room.simT - b.e[0] < HL_LINGER);
   if (room.fsEnd.length) room.fsEnd = room.fsEnd.filter(e => room.simT - e.t1 < FS_LINGER);
+  if (room.thFx.length) room.thFx = room.thFx.filter(e => room.simT - e.t < TH_LINGER);
   if (room.traps.length) room.traps = room.traps.filter(t => room.simT - t.t < TT_TRAP_LINGER);
   if (room.blasts.length) room.blasts = room.blasts.filter(b => room.simT - b.t < KT_LINGER);
   room.players.forEach(p => kkStep(room, p)); // sau phần đạn: thanh vừa phóng bắt đầu tính từ bước kế tiếp
   room.players.forEach(p => tvStep(room, p)); // Tinh Vẫn Hỏa: sau phần đạn nên đạn vừa bắn bắt đầu bay từ bước kế tiếp
   room.players.forEach(p => pdStep(room, p)); // Phượng Dực Thiển: sau khi mọi người đã di chuyển xong bước này
+  room.players.forEach(p => thStep(room, p)); // Thái Hư Thiên Phượng Ấn: niệm + đếm giờ (sau mọi sát thương của bước này)
   ptStep(room);
   if (room.pdFx.length) room.pdFx = room.pdFx.filter(e => room.simT - e.t < PD_LINGER);
   room.zones = room.zones.filter(z => {
@@ -1444,6 +1533,7 @@ function snapshot(room) {
       di: p.dashId, dl: p.dash ? p.dash.left : 0, dc: Math.max(0, p.dashAt - now),  // lướt: mã lệnh gần nhất, số bước còn lại, hồi chiêu (ms)
       tv: p.tv ? [+p.tv.x.toFixed(1), +p.tv.y.toFixed(1), Math.round(p.tv.left * STEP)] : 0,   // Tinh Vẫn Hỏa: [x, y, ms còn lại] của ngọn lửa (0 = không có)
       pd: p.pd ? Math.round(p.pd.left * STEP) : 0, pc: p.pdc ? Math.round(p.pdc.left * STEP) : 0, sm: +speedMul(p, now).toFixed(3),   // Phượng Dực Thiển: ms còn lại, ms niệm còn lại, hệ số tốc độ (client dự đoán di chuyển)
+      th: p.th ? [Math.round(p.th.left * STEP), p.th.n, p.th.n > 0 ? Math.round(p.th.sl * STEP) : 0] : 0, tc: p.thc ? Math.round(p.thc.left * STEP) : 0,   // Thái Hư Thiên Phượng Ấn: [ms Thiên Phượng còn lại, số tầng Thiên Hỏa, ms còn lại của các tầng] (0 = không có), ms niệm còn lại
       ta: p.ttAim ? 1 : 0,   // đang ngắm Tuyết Tẫn Phá Thiên (hướng ngắm lấy từ dx, dy)
       mv: p.mv || null, mc: p.mv ? Math.max(0, (p.cdAt[p.mv] || 0) - now) : 0,  // Thân Pháp đang trang bị (thay Lướt) + hồi chiêu còn lại (ms)
       tj: p.tj | 0, tl: p.tp ? (p.tp.pts.length - p.tp.n - 1) * TP_HOP_STEPS + Math.max(0, p.tp.wait) : 0,  // dịch chuyển: số lần đã nhảy (để client không nội suy qua chỗ nhảy), số bước còn lại
@@ -1481,6 +1571,8 @@ function snapshot(room) {
     // Phượng Dực Thiển: pt = vệt lửa [mã, chủ, x, y, thời điểm sinh, loại (0 mảng lớn, 1 đốm nhỏ)]; pf = sự kiện hình ảnh [mã, loại (0 nổ, 1 chạm người, 2 cánh tan), chủ, x, y, thời điểm] gửi lặp trong PD_LINGER, client nhận diện bằng mã
     pt: room.trails.map(s => [s.id, s.o, Math.round(s.x), Math.round(s.y), +s.t0.toFixed(1), s.k]),
     pf: room.pdFx.map(e => [e.id, e.k, e.o, Math.round(e.x), Math.round(e.y), +e.t.toFixed(1)]),
+    // Thái Hư Thiên Phượng Ấn: tf = sự kiện hình ảnh [mã, loại (0 kích hoạt, 1 nổ 10 tầng, 2 Thiên Phượng tan), chủ, x, y, thời điểm] gửi lặp trong TH_LINGER, client nhận diện bằng mã
+    tf: room.thFx.map(e => [e.id, e.k, e.o, Math.round(e.x), Math.round(e.y), +e.t.toFixed(1)]),
     kx: room.blasts.map(b => [b.id, b.o, +b.x.toFixed(1), +b.y.toFixed(1), +b.t.toFixed(1)]),
     z: room.zones.map(z => ({ k: z.k, o: z.o.i, x: z.x, y: z.y, r: z.r, l: z.end - now })),
     f: room.fx,
@@ -1582,6 +1674,7 @@ function game(ws, m) {
     if (!id || now < (p.cdAt[id] || 0)) return;
     if (id === 'khongkiem' && !p.swords.some(s => now < s.end)) return; // không có Kiếm Ảnh: không làm gì, không tính hồi chiêu
     if (id === 'phuongduc') { if (p.dead || p.pd || p.pdc) return; setAim(p, m); p.pdc = { left: PD_CAST_STEPS }; return; } // niệm 0,5s; hồi chiêu tính khi niệm xong (pdStep), đang dùng / đang niệm thì không dùng lại
+    if (id === 'thaihu') { if (p.dead || p.thc || (p.th && p.th.left > 0)) return; setAim(p, m); p.thc = { left: TH_CAST_STEPS }; return; } // niệm; hồi chiêu tính khi niệm xong (thStep); đang niệm / Thiên Phượng còn thì không dùng lại
     if (id === 'tinhvan' && p.tv) return;      // đang có Tinh Vẫn Hỏa: không dùng lại, không tính hồi chiêu (chỉ một hiệu ứng mỗi người)
     if (id === 'tuyettan' && !p.ttAim) return; // chỉ bắn được khi đang ngắm (lệnh thả); không ngắm thì không làm gì, không tính hồi chiêu
     p.cdAt[id] = now + (SK[id].cd || CD); // kỹ năng có thể khai báo hồi chiêu riêng (SK[id].cd); không khai báo thì dùng CD chung
@@ -1594,7 +1687,7 @@ const LOBBY_MSG = new Set(['create', 'quick', 'join', 'pve', 'rooms', 'ready', '
 wss.on('connection', (ws, req) => {
   ws.ip = clientIp(req); ws.user = null;
   ws.on('error', () => {}); // gói tin quá lớn / kết nối hỏng: ws tự đóng kết nối, không để lỗi làm sập server
-  send(ws, { t: 'hello', W, H, R, SPEED, MAXHP, CD, CHEST, CHEST_RANGE, SK, DASH_DIST, DASH_MS: DASH_STEPS * STEP, DASH_CD, THUNDER_R, THUNDER_RANGE, THUNDER_DELAY, THUNDER_MS, QI_MS, KA_SPIN, KA_MAX, KA_LIFE, KA_LEN, KA_HALFW, KK_SPEED, KK_WINDUP_MS: KK_WINDUP_STEPS * STEP, HT_SPEED, HT_TRAIL, HT_WALL, TT_SPEED, TT_TRAIL, TT_TRAP_MS, TV_SPEED, TV_TRAIL, TV_MS, HL_SPEED, LN_SPEED, LN_RANGE, LN_R, LN_ANIM_MS, PD_MS, PD_TRAIL_MS, PD_EXP_R, PD_TRAIL_R, TT_HALFW, TT_TAIL, KT_R, DUM_RANGE, FX: FX_PUBLIC });
+  send(ws, { t: 'hello', W, H, R, SPEED, MAXHP, CD, CHEST, CHEST_RANGE, SK, DASH_DIST, DASH_MS: DASH_STEPS * STEP, DASH_CD, THUNDER_R, THUNDER_RANGE, THUNDER_DELAY, THUNDER_MS, QI_MS, KA_SPIN, KA_MAX, KA_LIFE, KA_LEN, KA_HALFW, KK_SPEED, KK_WINDUP_MS: KK_WINDUP_STEPS * STEP, HT_SPEED, HT_TRAIL, HT_WALL, TT_SPEED, TT_TRAIL, TT_TRAP_MS, TV_SPEED, TV_TRAIL, TV_MS, HL_SPEED, LN_SPEED, LN_RANGE, LN_R, LN_ANIM_MS, PD_MS, TH_MS, TH_CAST_MS, TH_STACK_MAX, TH_STACK_MS, PD_TRAIL_MS, PD_EXP_R, PD_TRAIL_R, TT_HALFW, TT_TAIL, KT_R, DUM_RANGE, FX: FX_PUBLIC });
   ws.on('message', raw => {
     let m; try { m = JSON.parse(raw); } catch { return; }
     if (!m || typeof m !== 'object') return;

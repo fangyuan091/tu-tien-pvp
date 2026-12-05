@@ -294,7 +294,7 @@ function on(m) {
     me = m.me; S = null; floats = []; parts = []; rings = []; disp = [{}, {}]; playing = true;
     resetSync(); releaseAll(); aim.x = me ? -1 : 1; aim.y = 0; fxClear();
     // hàng hiệu ứng trạng thái: phòng tập có nút Thoát ở trên nên dời xuống dưới nút
-    pve = !!m.pve; rkMode = !!m.rk; reconn = false; rkReset(); fxRow.style.top = (pve || rkMode) ? '76px' : '40px'; chestPos = m.chest || G.CHEST; ground = mkGround(chestPos); windFx.clear(); slashFx.clear(); tpFx.clear(); kaView.clear(); kaGhost = []; kkView.clear(); kkGhost = []; htSeen.clear(); htDraw = []; tvReset(); hlReset(); lnReset(); pdReset(); ttReset(); ktReset(); camCur = camSm = null; camTj = 0; hitFx = []; boomDone.clear(); shake.amp = 0;
+    pve = !!m.pve; rkMode = !!m.rk; reconn = false; rkReset(); fxRow.style.top = (pve || rkMode) ? '76px' : '40px'; chestPos = m.chest || G.CHEST; ground = mkGround(chestPos); windFx.clear(); slashFx.clear(); tpFx.clear(); kaView.clear(); kaGhost = []; kkView.clear(); kkGhost = []; htSeen.clear(); htDraw = []; tvReset(); hlReset(); lnReset(); pdReset(); thReset(); ttReset(); ktReset(); camCur = camSm = null; camTj = 0; hitFx = []; boomDone.clear(); shake.amp = 0;
     closeOverlays(true); $('chest').classList.remove('on'); $('lobby').classList.remove('on'); $('ui').classList.add('on'); $('bLeaveWait').style.display = 'none';
     $('info').textContent = pve ? 'Phòng tập' : 'Phòng ' + m.code + (rkMode ? ' · Xếp hạng' : '');
     $('exitBtn').style.display = (pve || rkMode) ? 'block' : 'none'; $('exitBtn').textContent = rkMode ? 'Đầu hàng' : 'Thoát phòng tập';
@@ -587,9 +587,10 @@ const ICON = {
   tuyettan: ['...w...', '..bwb..', 'C.cwc.C', '.CcwcC.', '..CwC..', '...c...', '...C...'],
   tinhvan: ['...R...', '..RrR..', '.RrYrR.', '.RrwrR.', 'RrYwYrR', '.RrrrR.', '..RKR..'],
   phuongduc: ['o.....o', 'oRo.oRo', 'RYRwRYR', '.RYwYR.', '..RYR..', '...R...', '.......'],
-  honglien: ['...Y...', '.o.R.o.', 'oRrYrRo', '.RrRrR.', 'oRRYRRo', '.rRRRr.', '..rKr..'] // đóa sen lửa (Hồng Liên Nghiệp Hỏa)
+  honglien: ['...Y...', '.o.R.o.', 'oRrYrRo', '.RrRrR.', 'oRRYRRo', '.rRRRr.', '..rKr..'], // đóa sen lửa (Hồng Liên Nghiệp Hỏa)
+  thaihu: ['o..Y..o', 'oR.Y.Ro', 'RrYwYrR', '.RrYrR.', '..rYr..', '.o.Y.o.', '..o.o..'] // phượng lửa dang cánh (Thái Hư Thiên Phượng Ấn)
 };
-const TINT = { thunder: '#2f3590', fireball: '#9a3a18', ice: '#2a6a9a', vitality: '#2a7a38', wind: '#4a7a9a', poison: '#6a3a8a', tamkhi: '#3a3470', dash: '#3a5f9f', langba: '#3a2f9a', kiemanh: '#2c2478', khongkiem: '#1f1a6a', huyettien: '#4a0710', khithuan: '#6a5416', tuyettan: '#1d4f86', tinhvan: '#3a0710', phuongduc: '#5a1a08', honglien: '#8a1a22' };
+const TINT = { thunder: '#2f3590', fireball: '#9a3a18', ice: '#2a6a9a', vitality: '#2a7a38', wind: '#4a7a9a', poison: '#6a3a8a', tamkhi: '#3a3470', dash: '#3a5f9f', langba: '#3a2f9a', kiemanh: '#2c2478', khongkiem: '#1f1a6a', huyettien: '#4a0710', khithuan: '#6a5416', tuyettan: '#1d4f86', tinhvan: '#3a0710', phuongduc: '#5a1a08', honglien: '#8a1a22', thaihu: '#7a2a06' };
 function btnDisc(c, S, inset) { c.beginPath(); const r = S / 2 - inset; for (let y = 0; y < S; y++) { const dy = y + .5 - S / 2; if (Math.abs(dy) > r) continue; const hw = Math.sqrt(r * r - dy * dy); const x0 = Math.round(S / 2 - hw), x1 = Math.round(S / 2 + hw); c.rect(x0, y, x1 - x0, 1); } }
 function drawSkill(g, id, rows) {
   L = g; g.clearRect(0, 0, 14, 14);
@@ -803,7 +804,7 @@ $('bBack').onclick = () => { cpath.pop(); $('cmsg').textContent = ''; renderChes
 // Hệ chưa có kỹ năng để sk: [] — khi có kỹ năng mới (đã thêm vào SK ở server) chỉ cần điền id vào đây.
 const TREE = [
   { id: 'nt', name: 'Nguyên tố', ic: 'orb', col: '#e0a02e', kids: [
-    { id: 'hoa',   name: 'Hỏa',   col: '#e0452b', sk: ['fireball', 'tinhvan', 'phuongduc', 'honglien'] },
+    { id: 'hoa',   name: 'Hỏa',   col: '#e0452b', sk: ['fireball', 'tinhvan', 'phuongduc', 'honglien', 'thaihu'] } /* khớp FIRE_SKILLS ở server: thêm kỹ năng Hỏa mới thì sửa cả hai */,
     { id: 'bang',  name: 'Băng',  col: '#6ad8ff', sk: ['ice', 'tuyettan'] },
     { id: 'thuy',  name: 'Thủy',  col: '#3a7bd5', sk: [] },
     { id: 'moc',   name: 'Mộc',   col: '#4caf50', sk: ['poison', 'vitality'] },
@@ -910,6 +911,8 @@ const STATUS_ICON = {
   khi_thuan: [['wwwwwww', 'wyyyyyw', 'wyywyyw', 'wywwwyw', '.yywyy.', '..yyy..', '...y...'], PAL], // tấm khiên: Khí Thuẫn
   phuong_duc: [['o.....o', 'oRo.oRo', 'RYRwRYR', '.RYwYR.', '..RYR..', '...R...', '.......'], PAL], // đôi cánh lửa: Phượng Dực Thiển
   tinh_van: [['...R...', '..RrR..', '.RrYrR.', '.RrwrR.', 'RrYwYrR', '.RrrrR.', '..RKR..'], PAL], // ngọn lửa quỷ đỏ thẫm: Tinh Vẫn Hỏa
+  thien_phuong: [['o..Y..o', 'oR.Y.Ro', 'RrYwYrR', '.RrYrR.', '..rYr..', '.o.Y.o.', '..o.o..'], PAL], // phượng lửa: Thiên Phượng
+  thien_hoa: [['...o...', '..oYo..', '.oYwYo.', '.rYYYr.', '.rrYrr.', '..rrr..', '...K...'], PAL],   // ngọn lửa: tầng Thiên Hỏa (chữ trên icon = số tầng)
   stun: [['...Y...', '..YYY..', 'YYYwYYY', '.YYYYY.', '..YYY..', '.YY.YY.', '.Y...Y.'], PAL],            // ngôi sao: choáng
   _: [['..vvv..', '.v...v.', '.....v.', '...vv..', '...v...', '.......', '...v...'], PAL]                  // chưa có icon
 };
@@ -936,7 +939,7 @@ function updateStatus(now, mp) {
     list.forEach(e => { let o = fxEls.get(e.id); if (!o) fxEls.set(e.id, o = fxMake(e.id, !!def(e.id).debuff)); fxRow.appendChild(o.el); });
   }
   list.forEach(e => {
-    const o = fxEls.get(e.id), t = e.rem >= 10000 ? String(Math.ceil(e.rem / 1000)) : (e.rem / 1000).toFixed(1);
+    const o = fxEls.get(e.id), t = e.id === 'thien_hoa' && mp.th ? String(mp.th[1]) : e.rem >= 10000 ? String(Math.ceil(e.rem / 1000)) : (e.rem / 1000).toFixed(1); // Thiên Hỏa: hiện số tầng (thanh bên dưới = thời gian còn lại của các tầng)
     if (o.txt !== t) { o.txt = t; o.ft.textContent = t; }
     o.fb.style.width = Math.max(0, Math.min(100, e.rem / e.dur * 100)) + '%';
   });
@@ -968,6 +971,7 @@ function impact(e, now) {
     rings.push({ x, y, t0: now, c: '#7be07b', r0: 3, r1: 13, life: 450 });
   } else if (e.k === 'drain') burst(x, y, 4, 14, ['#fff', '#e0452b', '#5a2a22'], 450, 1); // mất máu dần: vài hạt đỏ, không có hiệu ứng trúng đòn
   else if (e.k === 'poison') burst(x, y, 4, 14, TOX, 450, 2);
+  else if (e.k === 'thb') { burst(x, y, 30, 120, FIRE, 480, 2); rings.push({ x, y, t0: now, c: '#fff09a', r0: 2, r1: 16, life: 260 }, { x, y, t0: now, c: '#ff9a2e', r0: 3, r1: 24, life: 380 }); addShake(now, 3, 260); } // vụ nổ 10 tầng Thiên Hỏa (đứng trước nhánh theo sát thương)
   else if (e.k === 'kiem') { burst(x, y, 12, 55, KA_COLS, 320, 1); rings.push({ x, y, t0: now, c: '#cfc8ff', r0: 2, r1: 9, life: 220 }); } // Kiếm Ảnh trúng người
   else if (e.k === 'kk') { burst(x, y, 16, 75, KA_COLS, 340, 1); rings.push({ x, y, t0: now, c: '#fff', r0: 2, r1: 10, life: 200 }, { x, y, t0: now, c: '#8a7aff', r0: 3, r1: 15, life: 300 }); } // Khống Kiếm trúng người
   else if (e.k === 'tt') { burst(x, y, 24, 110, TT_COLS, 420, 2); rings.push({ x, y, t0: now, c: '#fff', r0: 2, r1: 14, life: 220 }, { x, y, t0: now, c: '#7fd2ff', r0: 3, r1: 20, life: 340 }); addShake(now, 2, 240); } // Tuyết Tẫn Phá Thiên trúng người (nhận diện theo loại đòn, đứng trước nhánh theo sát thương)
@@ -1965,6 +1969,65 @@ function drawPdFx(T, pos) {
   });
 }
 
+// ================= THÁI HƯ THIÊN PHƯỢNG ẤN: hào quang ấn phượng, hiệu ứng niệm / kích hoạt / nổ, số tầng Thiên Hỏa =================
+// Server gửi p.th = [ms Thiên Phượng còn lại, số tầng Thiên Hỏa, ms còn lại của các tầng] (0 = không có), p.tc = ms niệm còn lại, S.tf = sự kiện [mã, loại (0 kích hoạt, 1 nổ 10 tầng, 2 Thiên Phượng tan), chủ, x, y, t].
+// Client chỉ vẽ; sát thương / hút máu / tầng / nổ do server quyết định. Ảnh: 8 khung (tia sáng -> phượng), mỗi khung TH_W x TH_H.
+const THIMG = new Image(); THIMG.src = 'data:image/png;base64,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';
+const TH_W = 32, TH_H = 30, THT = [Array.from({ length: 8 }, (_, i) => [i * TH_W, TH_W, TH_H, TH_W / 2, TH_H / 2])];
+const thSeen = new Set(); let thDraw = [], thOn = [0, 0];
+function thReset() { thSeen.clear(); thDraw = []; thOn = [0, 0]; }
+function thRem(V, i) { const a = V.a.p[i]; return a && a.th ? a.th[0] - Math.max(0, V.t - V.a.st) : 0; } // ms Thiên Phượng còn lại theo đồng hồ hiển thị
+function thCollect(V, T) {
+  [0, 1].forEach(i => { if (thRem(V, i) > 0) { if (!thOn[i]) thOn[i] = T; } else thOn[i] = 0; }); // mốc bắt đầu hiện hào quang (để hiện dần)
+  (S.tf || []).forEach(([id, k, o, x, y, t]) => {
+    if (V.t < t || thSeen.has(id)) return; thSeen.add(id);
+    if (V.t - t > 400) return; // vào xem muộn: không phát lại
+    const gx = x / 4, gy = y / 4 - 4;
+    thDraw.push({ k, o, x: gx, y: gy, t0: T });
+    if (k === 0) { burst(gx, gy - 2, 26, 80, FIRE, 460, 2); rings.push({ x: gx, y: gy + 1, t0: T, c: '#ffb02e', r0: 3, r1: 21, life: 420 }, { x: gx, y: gy + 1, t0: T, c: '#fff09a', r0: 2, r1: 12, life: 300 }); addShake(T, 1, 160); }
+    else if (k === 1) { burst(gx, gy, 12, 70, FIRE, 360, 1); } // phần chính của vụ nổ do impact() (loại đòn 'thb') vẽ
+    else burst(gx, gy - 2, 14, 40, FIRE, 500, 1);
+  });
+  thDraw = thDraw.filter(e => T - e.t0 < 700);
+}
+// vẽ trong hệ tọa độ của nhân vật, TRƯỚC khi vẽ thân: ấn phượng bám theo người, phập phồng nhẹ suốt thời gian Thiên Phượng; sắp hết thì nhấp nháy
+function drawThAura(i, V, T) {
+  const rem = thRem(V, i); if (rem <= 0) return;
+  const ap = Math.min(1, (T - thOn[i]) / 350), blink = rem < 3000 && ((T / 150 | 0) & 1) ? .5 : 1, pu = Math.sin(T / 420), cy = -4, r1 = 15 + pu * .9;
+  fxSpr(THIMG, THT, 0, 6, 0, cy - 2, 0, (.2 + .06 * pu) * ap * blink, 1); // bóng phượng mờ phía sau lưng
+  L.globalAlpha = (.5 + .12 * pu) * ap * blink; ring(0, cy, r1 - 3, '#a00f22');
+  L.globalAlpha = (.8 + .15 * pu) * ap * blink; ring(0, cy, r1, '#ff9a2e', true, (T / 140) | 0);
+  for (let k = 0; k < 6; k++) { // 6 ký tự ấn xoay quanh vòng
+    const a = T / 1300 + k * Math.PI / 3, x = Math.cos(a) * r1, y = cy + Math.sin(a) * r1;
+    px(x - 1, y - 1, '#fff09a', 2, 2); px(x, y - 2, '#ffb02e');
+  }
+  L.globalAlpha = 1;
+}
+// đang niệm: vòng thu nhỏ + tia sáng nở dần thành phượng non (4 khung đầu) phía trên đầu
+function drawThCast(i, V, T) {
+  const a = V.a.p[i]; if (!a || !(a.tc > 0)) return;
+  const rem = Math.max(0, a.tc - Math.max(0, V.t - V.a.st)), p = 1 - rem / G.TH_CAST_MS;
+  L.globalAlpha = .85; ring(0, -4, 6 + 16 * (1 - p), '#ffb02e', true, (T / 100) | 0); L.globalAlpha = 1;
+  fxSpr(THIMG, THT, 0, Math.min(3, p * 4 | 0), 0, -14 - p * 3, 0, .95, 1);
+}
+// số tầng Thiên Hỏa dưới chân người chơi: 10 ô + con số; đủ 10 tầng thì nhấp nháy (đòn Hỏa kế tiếp sẽ nổ)
+function drawThStacks(i, V, T) {
+  const a = V.a.p[i]; if (!a || !a.th || !(a.th[1] > 0)) return;
+  const n = a.th[1], full = n >= G.TH_STACK_MAX, y = 13;
+  px(-16, y - 1, '#000', 31, 4);
+  for (let k = 0; k < G.TH_STACK_MAX; k++) px(-15 + k * 3, y, k < n ? (full ? ((T / 110 | 0) & 1 ? '#fff09a' : '#ff5a2e') : '#ffb02e') : '#3a1a12', 2, 2);
+  num(n, 22, y - 1, full ? '#fff09a' : '#ffd070');
+}
+// lớp trên nhân vật: phượng bay lên lúc kích hoạt, tia sáng khi nổ 10 tầng
+function drawThFx(T, pos) {
+  if (!THIMG.naturalWidth) return;
+  thDraw.forEach(e => {
+    const t = T - e.t0, p = pos[e.o];
+    if (e.k === 0) { if (t < 560) fxSpr(THIMG, THT, 0, 4 + Math.min(3, t / 110 | 0), p ? p.x / 4 : e.x, (p ? p.y / 4 : e.y) - 12 - t / 40, 0, Math.max(0, 1 - Math.max(0, t - 320) / 240), 1); }
+    else if (e.k === 1) { if (t < 330) fxSpr(THIMG, THT, 0, Math.min(2, t / 110 | 0), e.x, e.y, 0, 1, 1); }
+  });
+}
+
 // ================= KHÍ THUẪN: khiên khí, vụ nổ và dấu hiệu choáng =================
 // Khiên lấy từ danh sách hiệu ứng của từng người (p.fx có 'khi_thuan'); vụ nổ lấy từ S.kx = [[mã, người có khiên, x, y, thời điểm]].
 // Cả khiên lẫn vụ nổ của hai bên đều vẽ theo thời điểm nội suy V.t nên khiên biến mất đúng khung vụ nổ bắt đầu và khớp với lúc đối thủ bị đẩy.
@@ -2383,6 +2446,7 @@ function frame(T) {
   lnCollect(V, T);           // Hồng Liên Nghiệp Hỏa: nụ sen + đóa sen nở
   ktCollect(V, T);           // Khí Thuẫn: vụ nổ
   pdCollect(V, T);           // Phượng Dực Thiển: sự kiện nổ / cánh tan
+  thCollect(V, T);           // Thái Hư Thiên Phượng Ấn: sự kiện kích hoạt / nổ + mốc hiện hào quang
   // camera: bình thường bám vị trí mình; ngay sau mỗi lần dịch chuyển thì trôi mượt tới vị trí mới (tránh giật hình), xong thì bám lại như cũ
   const mtj = mp.tj | 0;
   if (camCur && mtj !== camTj) { camSm = { x: camCur.x, y: camCur.y }; camUntil = T + 450; }
@@ -2487,7 +2551,7 @@ function frame(T) {
     d.dash = dashing;
     cx.save(); cx.translate(snapPx(q.x / 4), snapPx(q.y / 4));
     L.globalAlpha = .3 * ta; px(-6, 3, '#000', 12, 2);
-    L.globalAlpha = (dead ? .35 : 1) * ta; if (!dead) drawPdWings(i, V, T); L.globalAlpha = 1; // Phượng Dực Thiển: cánh sau lưng
+    L.globalAlpha = (dead ? .35 : 1) * ta; if (!dead) { drawThAura(i, V, T); drawPdWings(i, V, T); } L.globalAlpha = 1; // Thái Hư Thiên Phượng Ấn: ấn phượng bám người; Phượng Dực Thiển: cánh sau lưng
     // hướng ngắm của đối thủ
     if (i !== me && !dead && !isDummy) { L.globalAlpha = .8; px(Math.cos(Math.atan2(dir.y, dir.x)) * 13 - 1, Math.sin(Math.atan2(dir.y, dir.x)) * 13 - 1, '#ff8a6a', 2, 2); }
     if (i === me && !dead && !TH.on && !TT.on && !LB.on) drawAim(now, p);
@@ -2524,6 +2588,7 @@ function frame(T) {
     // choáng: của mình theo gói mới nhất (khớp lúc được điều khiển lại), chỉ bắt đầu hiện khi hình ảnh đã tới lúc nổ; của đối thủ theo thời điểm nội suy. Hết giờ là tắt ngay.
     const stunMs = i === me ? ((V.a.p[i].st > 0 || V.b.p[i].st > 0) ? mp.st - (now - recvAt) : 0) : p.st - Math.max(0, V.t - V.a.st);
     drawTtBow(i, T, q, camY); // nỏ băng trên đầu (summon / ngắm / bắn)
+    if (!dead) { drawThCast(i, V, T); drawThStacks(i, V, T); } // Thái Hư Thiên Phượng Ấn: hiệu ứng niệm + số tầng Thiên Hỏa
     if (stunMs > 0 && !dead) drawStunStars(T, isDummy && !p.act ? Math.round(top) - 5 : Math.round(top) - 7 - 9 - (i === me ? 19 : 15));
     cx.restore();
   });
@@ -2531,7 +2596,7 @@ function frame(T) {
   drawKa(T, true);  // Kiếm Ảnh: kiếm ở phía trước người + kiếm đang tan biến
   drawKk(T);        // Khống Kiếm: kiếm đang phóng / đang bay / đang tan
   drawHtHead(T);    // Huyết Tiễn: đầu tên + hiệu ứng kết thúc
-  drawPdFx(T, pos); drawHlHead(T); drawLnHead(T); drawFsFx(T); // Hỏa Long Đạn: đầu rồng + vụ nổ; Hỏa Chủng: nổ khi bị chạm / tắt dần
+  drawPdFx(T, pos); drawThFx(T, pos); drawHlHead(T); drawLnHead(T); drawFsFx(T); // Hỏa Long Đạn: đầu rồng + vụ nổ; Hỏa Chủng: nổ khi bị chạm / tắt dần
   drawTvFlames(T, pos); drawTvFades(T); drawTvHead(T); // Tinh Vẫn Hỏa: ngọn lửa quỷ, hoạt ảnh tan, đầu đạn + hiệu ứng biến mất
   drawTtArrows(T); drawTtFx(T); // Tuyết Tẫn Phá Thiên: mũi tên + vệt, tia nổ, mảnh băng
   drawKtShields(V, T, pos); drawKtBlasts(V); // Khí Thuẫn: khiên quanh người + vụ nổ
