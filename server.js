@@ -89,7 +89,7 @@ const LN_ANIM_MS = 900, LN_ANIM_STEPS = Math.max(1, Math.round(LN_ANIM_MS / STEP
 const CT_PX = 4, CT_CD = 40000, CT_CAST_MS = 3000, CT_CAST_STEPS = Math.max(1, Math.round(CT_CAST_MS / STEP));
 const CT_SEED_SPEED = 120 * CT_PX, CT_SEED_DMG = 2, CT_ABSORB_R = 6;
 const CT_SPEED = 270 * CT_PX, CT_HIT_DMG = 10, CT_HIT = 10 * CT_PX, CT_R = 120 * CT_PX, CT_LIFE_STEPS = Math.round(4000 / STEP);
-const CT_AIM_TIMEOUT = 2000, CT_FIRE_EARLY_STEPS = 6, CT_ANIM_MS = 900, CT_LINGER = CT_ANIM_MS + 600;
+const CT_AIM_TIMEOUT = 2000, CT_FIRE_EARLY_STEPS = 6, CT_ANIM_MS = 900, CT_FIRE_MS = 2000, CT_LINGER = CT_ANIM_MS + CT_FIRE_MS + 300; // CT_FIRE_MS: lửa còn cháy trên mặt đất sau vụ nổ (chỉ hình ảnh, không sát thương)
 // Phượng Dực Thiển (Hỏa): niệm PD_CAST_STEPS bước rồi nổ nhỏ quanh người (PD_EXP_DMG sát thương + đẩy lùi PD_EXP_KB, KHÔNG choáng), sau đó có cánh lửa trong PD_MS ms:
 // tốc độ hiện tại x PD_SPEED, hồi PD_HEAL mỗi PD_HEAL_STEPS bước, cứ PD_SPACING đơn vị đã đi (thế giới, 120 = 30 pixel màn hình) để lại một mảng lửa cháy sống PD_TRAIL_MS ms (đối thủ đứng lên chịu PD_TRAIL_DMG mỗi PD_TICK_MS),
 // mỗi đoạn vệt sinh đúng MỘT Hỏa Chủng qua fsSpawn (độc lập với đoạn vệt). Chạm người đối thủ: PD_HIT_DMG sát thương một lần mỗi lần tiếp xúc (phải tách ra rồi chạm lại), có nổ nhỏ, không sinh Hỏa Chủng.
@@ -1816,7 +1816,7 @@ const LOBBY_MSG = new Set(['create', 'quick', 'join', 'pve', 'rooms', 'ready', '
 wss.on('connection', (ws, req) => {
   ws.ip = clientIp(req); ws.user = null;
   ws.on('error', () => {}); // gói tin quá lớn / kết nối hỏng: ws tự đóng kết nối, không để lỗi làm sập server
-  send(ws, { t: 'hello', W, H, R, SPEED, MAXHP, CD, CHEST, CHEST_RANGE, SK, DASH_DIST, DASH_MS: DASH_STEPS * STEP, DASH_CD, THUNDER_R, THUNDER_RANGE, THUNDER_DELAY, THUNDER_MS, QI_MS, KA_SPIN, KA_MAX, KA_LIFE, KA_LEN, KA_HALFW, KK_SPEED, KK_WINDUP_MS: KK_WINDUP_STEPS * STEP, HT_SPEED, HT_TRAIL, HT_WALL, TT_SPEED, TT_TRAIL, TT_TRAP_MS, TV_SPEED, TV_TRAIL, TV_MS, HL_SPEED, LN_SPEED, LN_RANGE, LN_R, LN_ANIM_MS, PD_MS, TH_MS, TH_CAST_MS, TH_STACK_MAX, TH_STACK_MS, PD_TRAIL_MS, PD_EXP_R, PD_TRAIL_R, TT_HALFW, TT_TAIL, KT_R, DUM_RANGE, CT_CAST_MS, CT_SPEED, CT_R, CT_ANIM_MS, CT_SEED_SPEED, FX: FX_PUBLIC });
+  send(ws, { t: 'hello', W, H, R, SPEED, MAXHP, CD, CHEST, CHEST_RANGE, SK, DASH_DIST, DASH_MS: DASH_STEPS * STEP, DASH_CD, THUNDER_R, THUNDER_RANGE, THUNDER_DELAY, THUNDER_MS, QI_MS, KA_SPIN, KA_MAX, KA_LIFE, KA_LEN, KA_HALFW, KK_SPEED, KK_WINDUP_MS: KK_WINDUP_STEPS * STEP, HT_SPEED, HT_TRAIL, HT_WALL, TT_SPEED, TT_TRAIL, TT_TRAP_MS, TV_SPEED, TV_TRAIL, TV_MS, HL_SPEED, LN_SPEED, LN_RANGE, LN_R, LN_ANIM_MS, PD_MS, TH_MS, TH_CAST_MS, TH_STACK_MAX, TH_STACK_MS, PD_TRAIL_MS, PD_EXP_R, PD_TRAIL_R, TT_HALFW, TT_TAIL, KT_R, DUM_RANGE, CT_CAST_MS, CT_SPEED, CT_R, CT_ANIM_MS, CT_FIRE_MS, CT_SEED_SPEED, FX: FX_PUBLIC });
   ws.on('message', raw => {
     let m; try { m = JSON.parse(raw); } catch { return; }
     if (!m || typeof m !== 'object') return;
