@@ -953,8 +953,14 @@ const STATUS_ICON = {
   thien_phuong: [['o..Y..o', 'oR.Y.Ro', 'RrYwYrR', '.RrYrR.', '..rYr..', '.o.Y.o.', '..o.o..'], PAL], // phượng lửa: Thiên Phượng
   thien_hoa: [['...o...', '..oYo..', '.oYwYo.', '.rYYYr.', '.rrYrr.', '..rrr..', '...K...'], PAL],   // ngọn lửa: tầng Thiên Hỏa (chữ trên icon = số tầng)
   stun: [['...Y...', '..YYY..', 'YYYwYYY', '.YYYYY.', '..YYY..', '.YY.YY.', '.Y...Y.'], PAL],            // ngôi sao: choáng
+  burn: [['..R....', '.RoR.R.', '.RoYoR.', 'RoYwYoR', 'RoYYYoR', '.RrYrR.', '..rKr..'], PAL],            // ngọn lửa đang bén: Cháy (debuff của mọi sát thương Hỏa)
   _: [['..vvv..', '.v...v.', '.....v.', '...vv..', '...v...', '.......', '...v...'], PAL]                  // chưa có icon
 };
+const BURN_FR = [ // ngọn lửa trên người đang cháy: 3 khung, 5x6
+  ['..o..', '.oRo.', '.RYo.', 'oRYRo', 'RoYoR', '.RwR.'],
+  ['.o...', '.oRo.', 'oRYR.', 'oRYRo', '.RYoR', '.RwR.'],
+  ['...o.', '.oRo.', '.RYRo', 'oRYR.', 'RoYoR', '.RwR.']
+];
 const fxRow = $('fxRow'), fxEls = new Map();
 let fxKey = '';
 function fxClear() { fxRow.innerHTML = ''; fxEls.clear(); fxKey = ''; }
@@ -1023,6 +1029,8 @@ function impact(e, now) {
   else if (e.k === 'pdh') burst(x, y, 8, 50, FIRE, 300, 1);  // va chạm trực tiếp
   else if (e.k === 'pdt') burst(x, y, 4, 30, FIRE, 260, 1);  // đứng trên vệt lửa
   else if (e.k === 'fs') burst(x, y, 8, 50, FIRE, 300, 1); // Hỏa Chủng nổ khi bị chạm (2 sát thương)
+  else if (e.k === 'burn') burst(x, y, 3, 16, FIRE, 320, 1); // sát thương của hiệu ứng cháy (mỗi giây)
+  else if (e.k === 'ctz') burst(x, y, 5, 34, FIRE, 280, 1);  // đứng trong trận pháp Chu Tước Chân Thân (5 sát thương / giây; phải đứng trước nhánh theo sát thương: 5 trùng đòn thường)
   else if (e.k === 'tv') { burst(x, y, 10, 55, TV_COLS, 320, 1); rings.push({ x, y, t0: now, c: '#ff2a3a', r0: 2, r1: 9, life: 240 }); } // Tinh Vẫn Hỏa trúng người (phải đứng trước nhánh theo sát thương)
   else if (bv === 20) { burst(x, y, 28, 60, FIRE, 450, 2); rings.push({ x, y, t0: now, c: '#ffb02e', r0: 2, r1: 11, life: 300 }); }
   else if (bv === 35) { // sét trúng người: nổ mạnh
@@ -2995,6 +3003,16 @@ function frame(T) {
       }
     }
     if (p.ps && !dead && Math.random() < .25) rise(q.x / 4 + (Math.random() - .5) * 12, q.y / 4, TOX, 600, 1, 10);
+    { // đang cháy (debuff Cháy trong p.fx): vài ngọn lửa nhỏ nhảy múa quanh người, mờ dần ở 400ms cuối; chỉ 3 khung
+      const bf = (p.fx || []).find(e => e[0] === 'burn'), left = bf ? bf[1] - (i === me ? now - recvAt : Math.max(0, V.t - V.a.st)) : 0;
+      if (left > 0 && !dead) {
+        const yb = Math.round(top + (4 - top) * .4);
+        L.globalAlpha = Math.min(1, left / 400) * ta;
+        [[-9, 0], [-2, 1], [5, 2]].forEach(([fx, k]) => drawMap(BURN_FR[(((T / 90) | 0) + k) % 3], PAL, fx, yb - (k === 1 ? 3 : 0)));
+        L.globalAlpha = 1;
+        if (Math.random() < .2) rise(q.x / 4 + (Math.random() - .5) * 10, q.y / 4 - 4, FIRE, 500, 1, 12);
+      }
+    }
     L.globalAlpha = 1;
     drawTtTrap(i, T, V, top, Math.max(9, Math.round(A.w * K / 2) + 2)); // Tuyết Tẫn Phá Thiên: băng giam + gai băng quanh người bị trúng
     // thanh HP (hình nộm ở chế độ thường bất tử nên không có)

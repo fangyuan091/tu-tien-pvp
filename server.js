@@ -89,6 +89,8 @@ const LN_ANIM_MS = 900, LN_ANIM_STEPS = Math.max(1, Math.round(LN_ANIM_MS / STEP
 const CT_PX = 4, CT_CD = 40000, CT_CAST_MS = 3000, CT_CAST_STEPS = Math.max(1, Math.round(CT_CAST_MS / STEP));
 const CT_SEED_SPEED = 120 * CT_PX, CT_SEED_DMG = 2, CT_ABSORB_R = 6;
 const CT_SPEED = 270 * CT_PX, CT_HIT_DMG = 10, CT_HIT = 10 * CT_PX, CT_R = 120 * CT_PX, CT_LIFE_STEPS = Math.round(4000 / STEP);
+// Trận pháp gây sát thương: mỗi CT_FORM_TICK_STEPS bước (1 giây) gây CT_FORM_DMG (= 5 sát thương / giây) lên đối thủ đứng trong trận pháp. Bán kính = đúng hình vẽ ở client: CT_FORM_R (ảnh trận pháp đầy đủ, 61 px game x 4) x (CT_FORM_MIN + (1 - CT_FORM_MIN) x tiến độ niệm) — client phóng to trận pháp từ 0,3 lên 1 theo tiến độ niệm.
+const CT_FORM_R = 244, CT_FORM_MIN = 0.3, CT_FORM_DMG = 5, CT_FORM_TICK_STEPS = Math.round(1000 / STEP);
 const CT_AIM_TIMEOUT = 2000, CT_FIRE_EARLY_STEPS = 6, CT_ANIM_MS = 900, CT_FIRE_MS = 2000, CT_LINGER = CT_ANIM_MS + CT_FIRE_MS + 300; // CT_FIRE_MS: lửa còn cháy trên mặt đất sau vụ nổ (chỉ hình ảnh, không sát thương)
 // Phượng Dực Thiển (Hỏa): niệm PD_CAST_STEPS bước rồi nổ nhỏ quanh người (PD_EXP_DMG sát thương + đẩy lùi PD_EXP_KB, KHÔNG choáng), sau đó có cánh lửa trong PD_MS ms:
 // tốc độ hiện tại x PD_SPEED, hồi PD_HEAL mỗi PD_HEAL_STEPS bước, cứ PD_SPACING đơn vị đã đi (thế giới, 120 = 30 pixel màn hình) để lại một mảng lửa cháy sống PD_TRAIL_MS ms (đối thủ đứng lên chịu PD_TRAIL_DMG mỗi PD_TICK_MS),
@@ -107,6 +109,13 @@ const PD_SPACING = 120, PD_TRAIL_MS = 7000, PD_TRAIL_R = 40, PD_FLAME_SPACING = 
 //   Đủ TH_STACK_MAX tầng: sự kiện trúng kế tiếp (kể cả khi Thiên Phượng đã hết) tiêu hết tầng (sự kiện đó không nhận thêm tầng) và nổ thêm TH_BOOM_DMG sát thương lên mục tiêu trúng đầu tiên, đúng một lần; vụ nổ không nhân hệ số Thiên Phượng / tầng (TH_BOOM_SCALED = true để nhân), không sinh tầng, không tự kích lại.
 //   Đếm giờ theo BƯỚC mô phỏng (dừng cùng trận Ranked khi tạm dừng). Chết / hồi sinh / hết vòng: mất cả Thiên Phượng lẫn tầng.
 const FIRE_SKILLS = new Set(['fireball', 'tinhvan', 'phuongduc', 'honglien', 'thaihu', 'chutuoc']);
+// HIỆU ỨNG CHÁY (debuff, dùng chung cho cả hệ Hỏa): MỌI lần sát thương Hỏa trúng người thật (dmg() trả về true: không bị Khí Thuẫn chặn, không ngoài vòng đấu Ranked, người đó còn sống) đều gây / làm mới cháy BURN_MS; mỗi BURN_TICK_STEPS bước mất BURN_DMG máu.
+//   "Sát thương Hỏa" = dmg() có sự kiện Hỏa fe (thBegin với id thuộc FIRE_SKILLS: đòn trực tiếp, từng người trúng vụ nổ, từng nhịp...) HOẶC loại đòn k nằm trong FIRE_DMG_KINDS (cơ chế dùng chung của hệ Hỏa không phải kỹ năng: Hỏa Chủng 'fs').
+//   KỸ NĂNG HỎA MỚI tự được áp dụng mà không cần sửa gì thêm: chỉ cần đã có trong FIRE_SKILLS và gọi thBegin(room, chủ, id) / dmg(..., fe) như các kỹ năng Hỏa hiện có (cơ chế Thái Hư cũng dùng đúng lối này). Cơ chế dùng chung mới kiểu Hỏa Chủng: thêm loại đòn vào FIRE_DMG_KINDS.
+//   Sát thương của chính hiệu ứng cháy (k = 'burn') không có fe và không thuộc FIRE_DMG_KINDS nên KHÔNG tự gây / làm mới cháy; nó cũng không nhân hệ số sát thương nào (cố định BURN_DMG).
+//   Làm mới cháy chỉ kéo dài thời gian tồn tại (p.burn.left), KHÔNG đặt lại nhịp (p.burn.tk): bị đánh liên tục vẫn mất máu đều mỗi giây. Đếm theo BƯỚC mô phỏng (dừng cùng trận Ranked khi tạm dừng); chết / hồi sinh / hết vòng: hết cháy.
+const BURN_MS = 3000, BURN_STEPS = Math.round(BURN_MS / STEP), BURN_TICK_STEPS = Math.round(1000 / STEP), BURN_DMG = 2;
+const FIRE_DMG_KINDS = new Set(['fs']);
 const TH_CD = 100000, TH_MS = 45000, TH_CAST_MS = 500, TH_CAST_STEPS = Math.max(1, Math.round(TH_CAST_MS / STEP)), TH_STEPS = Math.round(TH_MS / STEP);
 const TH_DMG_BONUS = 0.30, TH_LIFESTEAL = 0.5;
 const TH_STACK_MAX = 10, TH_STACK_BONUS = 0.02, TH_STACK_MS = 30000, TH_STACK_STEPS = Math.round(TH_STACK_MS / STEP), TH_EXT_MS = 4000, TH_EXT_STEPS = Math.round(TH_EXT_MS / STEP);
@@ -149,7 +158,7 @@ const SK = {
   phuongduc: { name: 'Phượng Dực Thiển', cd: PD_CD, desc: 'Niệm 0,5 giây rồi nổ nhỏ quanh người (5 sát thương, đẩy lùi, không choáng). Sau đó có cánh lửa 10 giây: tăng 40% tốc độ hiện tại, hồi 1 HP mỗi 0,5 giây, để lại vệt đốm lửa nhỏ liên tục khi di chuyển (đứng yên thì chỉ một đốm tại chỗ) cùng các mảng lửa lớn (mỗi 30 pixel đi được một mảng; mảng tồn tại 7 giây, đối thủ đứng lên chịu 2 sát thương mỗi 0,5 giây) và mỗi mảng lửa mới sinh đúng một Hỏa Chủng. Xuyên qua đối thủ được; chính thân bạn chạm người đối thủ gây 5 sát thương mỗi lần tiếp xúc. Vẫn dùng được kỹ năng khác; không miễn nhiễm sát thương hay khống chế.' },
   honglien: { name: 'Hồng Liên Nghiệp Hỏa', cd: LN_CD, desc: 'Kéo để chọn hướng, thả ra để phóng một nụ sen lửa bay thẳng, tối đa 200 pixel. Nụ sen nổ ngay khi trúng người, chạm tường hoặc hết tầm: nở thành đóa sen lửa (bán kính 20 pixel), gây 25 sát thương một lần cho mỗi đối thủ trong vùng và đẩy lùi ra xa tâm nổ. Khi sen tàn để lại đúng 3 Hỏa Chủng xếp đều quanh tâm nổ (đối thủ chạm vào sẽ nổ, mất 2 HP). Vẫn di chuyển được khi ngắm. Hồi chiêu 8 giây.' },
   thaihu:   { name: 'Thái Hư Thiên Phượng Ấn', cd: TH_CD, desc: 'Niệm 0,5 giây rồi kích hoạt Thiên Phượng trong 45 giây: mọi kỹ năng nhánh Hỏa gây thêm 30% sát thương và hút máu bằng 50% sát thương thật gây ra. Mỗi lần kỹ năng Hỏa gây sát thương thành công bạn nhận 1 tầng Thiên Hỏa (+2% sát thương, giữ 30 giây, mỗi tầng mới làm mới mọi tầng) và kéo dài Thiên Phượng thêm 4 giây. Đủ 10 tầng, đòn Hỏa trúng kế tiếp tiêu hết tầng và nổ thêm 30 sát thương lên mục tiêu. Hồi chiêu 100 giây.' },
-  chutuoc:  { name: 'Chu Tước Chân Thân', cd: CT_CD, desc: 'Tuyệt kỹ: đứng yên niệm 3 giây (kéo để ngắm tự do), hút mọi Hỏa Chủng của bạn trên bản đồ về trận pháp (120 pixel/giây), mỗi hạt hút được cộng 2 sát thương nổ. Niệm xong, thả tay để phóng Chu Tước bay thẳng 270 pixel/giây: trúng người gây 10 sát thương rồi nổ; chạm tường chỉ nổ. Vụ nổ bán kính 120 pixel gây 2 x số hạt đã hút (mỗi người một lần). Hồi chiêu 40 giây tính ngay lúc bấm, kể cả khi hủy hoặc bị ngắt; hạt đã hút không hoàn lại.' },
+  chutuoc:  { name: 'Chu Tước Chân Thân', cd: CT_CD, desc: 'Tuyệt kỹ: đứng yên niệm 3 giây (kéo để ngắm tự do), hút mọi Hỏa Chủng của bạn trên bản đồ về trận pháp (120 pixel/giây), mỗi hạt hút được cộng 2 sát thương nổ. Trận pháp gây 5 sát thương mỗi giây cho đối thủ đứng trong phạm vi. Niệm xong, thả tay để phóng Chu Tước bay thẳng 270 pixel/giây: trúng người gây 10 sát thương rồi nổ; chạm tường chỉ nổ. Vụ nổ bán kính 120 pixel gây 2 x số hạt đã hút (mỗi người một lần). Hồi chiêu 40 giây tính ngay lúc bấm, kể cả khi hủy hoặc bị ngắt; hạt đã hút không hoàn lại.' },
   khituong: { name: 'Nguyên Thủy Khí Tường', cd: BW_CD, desc: 'Dựng một bức tường khí trong suốt hình trụ (bán kính 240) quanh chỗ bạn đứng, tồn tại 2 giây. Bạn được hồi 5 HP mỗi giây khi đứng trong tường. Đối thủ không thể đi xuyên tường, mọi chiêu thức không thể xuyên qua tường theo cả hai chiều. Chiêu của đối thủ trúng tường sẽ làm hao tường; tường vỡ khi bị đánh quá nhiều hoặc hết 2 giây.' },
   tamkhi:   { name: 'Tam Khí Quy Lai', cd: 15000, desc: 'Hồi ngay 50 HP, sau đó mất dần 6 HP mỗi 1,5 giây (tổng mất tối đa 60 HP, không tự gây chết). Tăng 50% sát thương gây ra trong 7 giây. Hồi chiêu 15 giây.' },
   cankhon:  { name: 'Càn Khôn Phản Chấn', cd: CK_CD, desc: 'Dựng vòm nửa hình tròn (bán kính 90) phía trước hướng đang đi, bám theo bạn trong 1,5 giây (đứng yên thì giữ nguyên hướng; chưa từng đi thì theo hướng ngắm). Chặn đúng 1 đạn bay của đối thủ đi vào từ mặt cong rồi tan: đạn bị phản về phía đối thủ nhanh 120%, gây 80% sát thương gốc, giữ nguyên hiệu ứng phụ. Đạn vào từ mặt sau không bị chặn. Không phản được đòn đóng băng, đòn nổ vùng, đòn không phải đạn bay. Hồi chiêu 8 giây.' }
@@ -184,7 +193,8 @@ const FX = {
   phuong_duc: { name: 'Phượng Dực Thiển', debuff: false, dur: PD_MS, mods: { speed: PD_SPEED } }, // logic ở p.pd (đếm theo bước); mods.speed nhân vào tốc độ hiện tại (hiệu ứng làm chậm sau này cũng chỉ cần khai báo mods.speed < 1)
   thien_phuong: { name: 'Thiên Phượng', debuff: false, dur: TH_MS }, // chỉ hiển thị thời gian còn lại (logic ở p.th, đếm theo bước)
   thien_hoa: { name: 'Thiên Hỏa', debuff: false, dur: TH_STACK_MS },   // chỉ hiển thị thời gian còn lại của các tầng (số tầng ở p.th.n)
-  stun: { name: 'Choáng', debuff: true, dur: STUN_MS }   // không đi lại, lướt, đánh thường hay dùng kỹ năng được
+  stun: { name: 'Choáng', debuff: true, dur: STUN_MS },  // không đi lại, lướt, đánh thường hay dùng kỹ năng được
+  burn: { name: 'Cháy', debuff: true, dur: BURN_MS }      // chỉ hiển thị thời gian còn lại (logic ở p.burn, đếm theo bước; xem khối HIỆU ỨNG CHÁY)
 };
 const FX_PUBLIC = Object.fromEntries(Object.entries(FX).map(([id, d]) => [id, { name: d.name, debuff: !!d.debuff }]));
 
@@ -465,7 +475,7 @@ function mkRoom(pub, ranked) {
 }
 function spawn(p) {
   const s = p.home || SPAWN[p.i];
-  p.x = s.x; p.y = s.y; p.hp = MAXHP; p.frozen = 0; p.iceFz = 0; p.dead = 0; p.dash = null; p.tp = null; p.mx = p.my = 0; p.next = null; p.fx = []; p.swords = []; p.kk = null; p.kb = null; p.ttAim = false; p.tv = null; p.pd = null; p.pdc = null; p.th = null; p.thc = null; p.ct = null; p.ptAt = [0, 0]; p.bwAcc = 0; p.lm = null; // lm: hướng đi gần nhất {x, y} (null = chưa đi lần nào từ lúc hồi sinh): Càn Khôn Phản Chấn lấy hướng này
+  p.x = s.x; p.y = s.y; p.hp = MAXHP; p.frozen = 0; p.iceFz = 0; p.dead = 0; p.dash = null; p.tp = null; p.mx = p.my = 0; p.next = null; p.fx = []; p.swords = []; p.kk = null; p.kb = null; p.ttAim = false; p.tv = null; p.pd = null; p.pdc = null; p.th = null; p.thc = null; p.ct = null; p.burn = null; p.ptAt = [0, 0]; p.bwAcc = 0; p.lm = null; // lm: hướng đi gần nhất {x, y} (null = chưa đi lần nào từ lúc hồi sinh): Càn Khôn Phản Chấn lấy hướng này
 }
 function join(ws, room, prof) {
   const i = room.players.length;
@@ -748,9 +758,10 @@ function dmg(room, p, v, k, src, fe) {   // k: loại đòn, để client chọn
   const ev = { x: p.x, y: p.y - R, v, c: 'd', k };
   if (v !== base) ev.b = base;
   room.ev.push(ev);
+  if (p.hp > 0 && (fe || FIRE_DMG_KINDS.has(k))) burnApply(p); // sát thương Hỏa trúng người: gây / làm mới cháy (sát thương của chính cháy thì không: k = 'burn')
   if (p.hp === 0 && was > 0 && room.sc && !p.dummy) scoreKill(room, 1 - p.i); // phòng thường: hạ gục = +1 cho đối thủ
   if (p.hp === 0 && p.dummy) { setDummy(p, false); return true; } // hình nộm Active hết máu: về chế độ thường ngay, không có thời gian chết
-  if (p.hp === 0) { p.dead = Date.now() + (room.rk ? RK_BREAK_STEPS * STEP : RESPAWN); p.frozen = 0; p.iceFz = 0; p.mx = p.my = 0; p.dash = null; p.tp = null; p.fx = []; p.swords = []; p.kk = null; p.kb = null; p.ttAim = false; p.tv = null; p.pd = null; p.pdc = null; p.th = null; p.thc = null; if (p.ct) ctStop(room, p); bwDrop(room, p); if (room.rk) rkKill(room, p); }
+  if (p.hp === 0) { p.dead = Date.now() + (room.rk ? RK_BREAK_STEPS * STEP : RESPAWN); p.frozen = 0; p.iceFz = 0; p.mx = p.my = 0; p.dash = null; p.tp = null; p.fx = []; p.swords = []; p.kk = null; p.kb = null; p.ttAim = false; p.tv = null; p.pd = null; p.pdc = null; p.th = null; p.thc = null; p.burn = null; if (p.ct) ctStop(room, p); bwDrop(room, p); if (room.rk) rkKill(room, p); }
   return true;
 }
 function dSeg(px, py, x1, y1, x2, y2) {
@@ -1513,7 +1524,7 @@ function ctStart(room, p, m, now) {
   p.mx = p.my = 0; p.next = null; p.inAt = now;        // đứng yên
   let dx = +m.ax, dy = +m.ay, n = Math.hypot(dx, dy);
   if (!(n >= 0.01)) { dx = p.dx; dy = p.dy; n = Math.hypot(dx, dy) || 1; }
-  p.ct = { ph: 0, left: CT_CAST_STEPS, n: 0, dx: dx / n, dy: dy / n, at: now, fq: null };
+  p.ct = { ph: 0, left: CT_CAST_STEPS, n: 0, dx: dx / n, dy: dy / n, at: now, fq: null, zt: 0 };
 }
 // Lệnh trong lúc niệm: 'aim' (giữ liên lạc + hướng), 'x' (hủy), 'fire' (thả tay)
 function ctMsg(room, p, m, now) {
@@ -1536,11 +1547,21 @@ function ctLaunch(room, p, dx, dy) {
   if (bwLaunch(room, p, x, y, CT_HIT_DMG, 'chutuoc')) return; // Khí Tường: chỗ sinh đạn nằm bên kia tường
   room.proj.push({ k: 'ct', id: room.nextId++, o: p, x, y, x0: x, y0: y, dx, dy, a: Math.atan2(dy, dx), age: 0, t0: room.simT, n, done: false });
 }
+// Trận pháp (đang hiện dưới chân khi niệm / chờ phóng) gây CT_FORM_DMG mỗi CT_FORM_TICK_STEPS bước lên mọi đối thủ trong phạm vi (cùng quy tắc vùng sát thương khác: tâm cách <= bán kính + R, cùng phía Khí Tường). Mỗi nhịp = một sự kiện Hỏa (thBegin / thEnd) nên cũng gây cháy như mọi sát thương Hỏa.
+function ctFormStep(room, p, c) {
+  if (++c.zt < CT_FORM_TICK_STEPS) return;
+  c.zt = 0;
+  const u = c.ph === 1 ? 1 : 1 - c.left / CT_CAST_STEPS, rad = CT_FORM_R * (CT_FORM_MIN + (1 - CT_FORM_MIN) * u);
+  const fe = thBegin(room, p, 'chutuoc');
+  for (const q of room.players) if (q !== p && !q.dead && bwSame(room, p.x, p.y, q) && Math.hypot(q.x - p.x, q.y - p.y) <= rad + R) dmg(room, q, CT_FORM_DMG, 'ctz', p, fe);
+  thEnd(room, fe);
+}
 // Mỗi bước (trước fsStep): kiểm tra ngắt, hút hạt, đếm niệm, phóng nếu lệnh thả đã xếp hàng
 function ctStep(room, p) {
   const c = p.ct; if (!c) return;
   const now = Date.now(), live = !(room.rk && room.rk.phase !== 'round');
   if (p.dead || !live || p.kb || now < p.frozen || stunLeft(p, now) || p.dash || p.tp || now - c.at > CT_AIM_TIMEOUT) return ctStop(room, p);
+  ctFormStep(room, p, c);                              // trận pháp gây sát thương (cả lúc niệm lẫn lúc chờ phóng)
   if (c.ph === 1) return;
   const mv = CT_SEED_SPEED * STEP / 1000;
   for (const s of room.seeds.slice()) {
@@ -1719,12 +1740,29 @@ function ptStep(room) {                // vệt lửa: hết hạn thì gỡ (c�
     }
   }
 }
+// ---- Hiệu ứng cháy (xem khối HIỆU ỨNG CHÁY ở đầu file) ----
+function burnApply(p) { // làm mới thời gian tồn tại, giữ nguyên nhịp đang chạy
+  if (p.dead) return;
+  if (p.burn) p.burn.left = BURN_STEPS; else p.burn = { left: BURN_STEPS, tk: 0 };
+}
+function burnStop(p) { p.burn = null; removeFx(p, 'burn'); }
+function burnStep(room, p, now) { // mỗi bước, TRƯỚC tickFx (kéo hạn icon theo bước như thSync)
+  const b = p.burn; if (!b) return;
+  if (p.dead || (room.rk && room.rk.phase !== 'round')) return burnStop(p);
+  b.left--;
+  if (++b.tk >= BURN_TICK_STEPS) { b.tk = 0; dmg(room, p, BURN_DMG, 'burn'); } // không src / fe: cố định BURN_DMG, không tự gây lại cháy
+  if (p.burn !== b) return;                                                    // hạ gục: dmg() đã gỡ trạng thái
+  if (b.left <= 0) return burnStop(p);
+  thFxSync(room, p, 'burn', b.left, now);
+}
 // ---- Thái Hư Thiên Phượng Ấn ----
 // Trạng thái: p.thc = { left } (đang niệm, bước còn lại); p.th = { left: bước Thiên Phượng còn lại, n: số tầng Thiên Hỏa, sl: bước còn lại của các tầng } (null = không có gì).
 // Mở sự kiện sát thương Hỏa cho người gây sát thương src bằng kỹ năng sid. Trả về null (không làm gì thêm) nếu sid không thuộc nhánh Hỏa hoặc src không có trạng thái Thái Hư.
+// Chủ không có Thái Hư (hoặc đã chết): vẫn trả về sự kiện Hỏa (để dmg() biết đây là sát thương Hỏa và gây cháy) nhưng th = null: mul = 1, thEnd không làm gì (không tầng, không hồi máu).
 function thBegin(room, src, sid) {
-  const t = src && src.th;
-  if (!t || src.dead || !FIRE_SKILLS.has(sid)) return null;
+  if (!src || !FIRE_SKILLS.has(sid)) return null;
+  const t = src.th;
+  if (!t || src.dead) return { src, th: null, active: false, mul: 1, dealt: 0, hits: 0, first: null, done: false };
   const active = t.left > 0, n = t.sl > 0 ? t.n : 0;
   return { src, th: t, active, mul: 1 + (active ? TH_DMG_BONUS : 0) + n * TH_STACK_BONUS, dealt: 0, hits: 0, first: null, done: false };
 }
@@ -1733,7 +1771,7 @@ function thEnd(room, fe) {
   if (!fe || fe.done) return;
   fe.done = true;
   const src = fe.src, t = src.th;
-  if (!fe.hits || t !== fe.th || src.dead) return;   // trạng thái đã đổi (chết / hồi sinh): bỏ qua
+  if (!fe.hits || !fe.th || t !== fe.th || src.dead) return;   // không có Thái Hư / trạng thái đã đổi (chết / hồi sinh): bỏ qua
   if (t.n >= TH_STACK_MAX) {                         // đủ tầng: tiêu hết + nổ đúng một lần lên mục tiêu trúng đầu tiên
     t.n = 0; t.sl = 0;
     const q = fe.first;
@@ -1831,7 +1869,7 @@ function cast(room, p, id, m) {
 // Bật / tắt chế độ Active. Cả hai chiều đều đặt lại sạch: đầy máu, hết hiệu ứng. Tắt (hoặc hết máu) thì đưa về chỗ cũ.
 function setDummy(d, on) {
   d.active = on; d.hp = DUM_HP;
-  d.frozen = 0; d.iceFz = 0; d.fx = []; d.kb = null; d.atkAt = Date.now() + DUM_ATK_MS;
+  d.frozen = 0; d.iceFz = 0; d.fx = []; d.burn = null; d.kb = null; d.atkAt = Date.now() + DUM_ATK_MS;
   if (!on) { d.x = d.home.x; d.y = d.home.y; d.dx = -1; d.dy = 0; d.tj = (d.tj | 0) + 1; } // tj: client nhảy thẳng, không trượt
 }
 // Một bước của hình nộm đang Active: đuổi theo người chơi rồi đánh. Bị đẩy / choáng / đóng băng thì chịu như người thường.
@@ -1863,6 +1901,7 @@ function step(room) {
     pdSync(room, p, now); // Phượng Dực Thiển: như trên
     tvSync(p, now);       // Tinh Vẫn Hỏa: kéo hạn hiệu ứng hiển thị theo bước TRƯỚC khi tickFx xét hết hạn
     thSync(room, p, now); // Thái Hư Thiên Phượng Ấn: như trên
+    burnStep(room, p, now); // Hiệu ứng cháy: nhịp mất máu + kéo hạn icon theo bước
     tickFx(room, p, now); // hiệu ứng trạng thái chạy cả lúc bị băng; chết thì đã bị xóa sạch
     if (p.ttAim && (p.dead || p.kb || now < p.frozen || stunLeft(p, now) || now - p.inAt > TT_AIM_TIMEOUT)) p.ttAim = false; // ngắm bị ngắt: không bắn, không hồi chiêu
     if (p.dummy && p.active) return dummyAct(room, p, now, dt);
