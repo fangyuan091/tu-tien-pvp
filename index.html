@@ -1932,7 +1932,7 @@ function drawLbAim(T, q, mp) {
   if (!valid) return;
   const dx = LB.ox / n, dy = LB.oy / n;
   if (mp.sk[LB.k] === 'loicau') { // Lôi Cầu: đường chấm theo hướng kéo tới chỗ cầu sẽ ở sau 2 giây đầu (hạn bấm lại), dừng ở tường (lõi chạm); vòng điện trường 30px tại chỗ phóng và tại điểm đó
-    const lo = G.HT_WALL + G.LC_CORE; let D = G.LC_V1 * G.LC_FAST_MS / 1000;
+    const lo = G.HT_WALL + G.LC_CORE; let D = (G.LC_V1 * Math.min(G.LC_WIN_MS, G.LC_FAST_MS) + G.LC_V2 * Math.max(0, G.LC_WIN_MS - G.LC_FAST_MS)) / 1000;
     if (dx > 0) D = Math.min(D, (G.W - lo - q.x) / dx); else if (dx < 0) D = Math.min(D, (lo - q.x) / dx);
     if (dy > 0) D = Math.min(D, (G.H - lo - q.y) / dy); else if (dy < 0) D = Math.min(D, (lo - q.y) / dy);
     D = Math.max(0, D);
@@ -2002,7 +2002,7 @@ function drawLnHead(T) {
 }
 // ================= LÔI CẦU (Nguyên Tố > Lôi): kéo để chọn hướng, thả để phóng cầu sét; trong 2 giây đầu bấm lại để điện trường nở ra =================
 // Server quyết định tất cả (bay, điện trường, nhịp sát thương, nở, nổ, sóng xung kích, hồi chiêu); client chỉ NGẮM (dùng chung cơ chế kéo-thả LB với Hồng Liên; trong 2 giây kích hoạt lại thì bấm là đủ) và VẼ theo đồng hồ mô phỏng.
-// S.lc = cầu [mã, chủ, x0, y0, góc, t phóng, t bắt đầu nở (0 = chưa), 0 | [t kết thúc, x, y, lý do]] (client tự tính quỹ đạo: 2 giây đầu G.LC_V1, sau đó G.LC_V2; bán kính nở tuyến tính G.LC_R0 -> G.LC_R1 trong G.LC_EXP_MS);
+// S.lc = cầu [mã, chủ, x0, y0, góc, t phóng, t bắt đầu nở (0 = chưa), 0 | [t kết thúc, x, y, lý do]] (client tự tính quỹ đạo: giây đầu tiên G.LC_V1, sau đó G.LC_V2; bán kính nở tuyến tính G.LC_R0 -> G.LC_R1 trong G.LC_EXP_MS);
 // S.lf = sự kiện [mã, loại (0 nổ lúc kích hoạt lại, 1 sóng xung kích), chủ, x, y, thời điểm] (gửi lặp trong G.LC_LINGER, nhận diện bằng mã nên chỉ phát một lần); S.p[i].lw = ms còn lại để bấm lại.
 // Bảng sprite lấy từ ảnh người dùng cung cấp (đã tách nền, thu về lưới pixel game; mỗi khung cách nhau 6px trong suốt). Hàng: 0 = lõi cầu (4), 1 = điện trường R30 (3), 2 = mở rộng 30 -> 45 (3), 3 = nổ điện (3), 4 = sóng xung kích (3), 5 = giật điện lúc trúng đòn (4).
 // Mỗi khung: [x trong bảng, rộng, cao, neo x, neo y]. Hình chỉ để vẽ: va chạm / sát thương do server quyết định.
@@ -2013,7 +2013,7 @@ const LC_ORB_FRAME_MS = 60, LC_FIELD_FRAME_MS = 110, LC_FADE_MS = 300, LC_BURST_
 let lcDraw = [], lcFxDraw = [], lcZaps = [];
 const lcSeen = new Map(), lcFxSeen = new Set();
 function lcReset() { lcDraw = []; lcFxDraw = []; lcZaps = []; lcSeen.clear(); lcFxSeen.clear(); }
-// Vị trí (pixel game) của cầu tại thời điểm t: 2 giây đầu G.LC_V1, sau đó G.LC_V2; không vượt qua tường (lõi chạm), nhưng cầu sinh ra sát tường mà bay ra xa thì không bị kéo giật.
+// Vị trí (pixel game) của cầu tại thời điểm t: giây đầu tiên G.LC_V1, sau đó G.LC_V2; không vượt qua tường (lõi chạm), nhưng cầu sinh ra sát tường mà bay ra xa thì không bị kéo giật.
 function lcAt(x0, y0, a, tl, t) {
   const age = Math.max(0, t - tl), d = (G.LC_V1 * Math.min(age, G.LC_FAST_MS) + G.LC_V2 * Math.max(0, age - G.LC_FAST_MS)) / 1000, lo = G.HT_WALL + G.LC_CORE;
   return { x: Math.max(Math.min(lo, x0), Math.min(Math.max(G.W - lo, x0), x0 + Math.cos(a) * d)) / 4, y: Math.max(Math.min(lo, y0), Math.min(Math.max(G.H - lo, y0), y0 + Math.sin(a) * d)) / 4 };
