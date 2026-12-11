@@ -79,6 +79,19 @@ const HL_SPEED = FIREBALL_SPEED, HL_DMG = 20, HL_HIT = 70, HL_LIFE_STEPS = Math.
 // l.seeded chặn sinh trùng. Đếm theo BƯỚC mô phỏng (dừng cùng trận Ranked khi tạm dừng). Client nhận: ln = nụ sen đang bay [mã, chủ, x0, y0, góc, t0], lx = vụ nổ [mã, chủ, x, y, góc, t nổ, lý do 'hit' | 'wall' | 'range', x0, y0, t phóng] gửi lặp trong LN_LINGER, nhận diện bằng mã (cùng mã với nụ sen).
 const LN_PX = 4, LN_CD = 8000, LN_RANGE = 200 * LN_PX, LN_SPEED = 150 * LN_PX, LN_HIT = 10, LN_R = 20 * LN_PX, LN_DMG = 25, LN_KB = 60, LN_KB_STEPS = 10;
 const LN_ANIM_MS = 900, LN_ANIM_STEPS = Math.max(1, Math.round(LN_ANIM_MS / STEP)), LN_SEED_N = 3, LN_SEED_DIST = 60, LN_SEED_MS = 10000, LN_LINGER = LN_ANIM_MS + 600;
+// Lôi Cầu (Nguyên Tố > Lôi): kéo-để-ngắm hướng, thả ra là phóng MỘT quả cầu sét bay thẳng (hướng gửi kèm trong lệnh 'skill'; người tung vẫn đi lại tự do). Mọi số đo tính bằng "pixel game" (1 pixel game = LC_PX = 4 đơn vị thế giới, cùng quy ước Hồng Liên / Chu Tước / client).
+// Bay: 2 giây đầu LC_V1 (115px/s), từ giây thứ 2 trở đi LC_V2 (50px/s), tới khi chạm tường (lõi bán kính LC_CORE = 10px chạm mặt trong của tường HT_WALL) hoặc hết LC_LIFE_STEPS (10 giây); chạm tường là biến mất ngay. Đạn không dừng khi chạm người (xuyên qua), người tung không bị trúng.
+// Điện trường: bán kính LC_R0 (30px), gây LC_DPS (7) sát thương MỖI GIÂY lên đối thủ trong vùng (thân người chạm vòng: khoảng cách tâm <= bán kính + R, cùng quy ước mọi kỹ năng khác). Mỗi đối thủ có đồng hồ nhịp riêng b.tk (đếm LẠI sau mỗi nhịp, chạy cả khi đứng ngoài vùng):
+//   nhịp đầu ngay khi bước vào vùng, sau đó tối đa 1 nhịp / LC_TICK_STEPS bước (1 giây) nên ra vào liên tục cũng không bị trừ máu thêm.
+// Kích hoạt lại: trong LC_WIN_STEPS (2 giây đầu, đếm theo bước mô phỏng) bấm lại -> điện trường nở từ LC_R0 lên LC_R1 (45px) trong LC_EXP_STEPS bước (1,25 giây), rồi giữ LC_R1 tới hết đời cầu. ĐÚNG MỘT LẦN ngay lúc bấm lại:
+//   (1) nổ LC_BURST (30) sát thương lên đối thủ trong vùng điện trường lúc đó (bán kính hiện tại); (2) sóng xung kích LC_SHOCK (2) sát thương lên MỌI đối thủ trên bản đồ. Cờ b.ex >= 0 chặn kích hoạt lần hai nên không thể lặp.
+//   Mọi sát thương đi qua dmg() (Khí Thuẫn chặn được, Khí Lực... vẫn áp dụng; ngoài vòng đấu Ranked thì không có hiệu lực).
+// Hồi chiêu LC_CD (15 giây) KHÔNG tính lúc bấm lần đầu mà tính khi: bấm lần hai / hết 2 giây mà không bấm / cầu biến mất (chạm tường) trước 2 giây. Trong 2 giây đó ô kỹ năng ở trạng thái sẵn sàng (hồi chiêu = 0) để báo "bấm lại được".
+// Cầu là thực thể riêng (room.orbs), không nằm trong room.proj nên Càn Khôn Phản Chấn không phản được (vùng điện, không phải đạn). Đường bay bị Khí Tường chặn như mọi vật bay (tường chịu sát thương một lần, cầu biến mất).
+// Client nhận lc = cầu [mã, chủ, x0, y0, góc, t phóng, t bắt đầu nở (0 = chưa), 0 | [t kết thúc, x, y, lý do]] (client tự tính quỹ đạo + bán kính theo đồng hồ mô phỏng), lf = sự kiện hình ảnh [mã, loại (0 nổ, 1 sóng xung kích), chủ, x, y, thời điểm] (gửi lặp trong LC_LINGER, client nhận diện bằng mã nên chỉ phát một lần), p.lw = ms còn lại để bấm lại (0 = không có).
+const LC_PX = 4, LC_CD = 15000, LC_V1 = 115 * LC_PX, LC_V2 = 50 * LC_PX, LC_FAST_STEPS = Math.round(2000 / STEP), LC_LIFE_STEPS = Math.round(10000 / STEP), LC_CORE = 10 * LC_PX;
+const LC_R0 = 30 * LC_PX, LC_R1 = 45 * LC_PX, LC_DPS = 7, LC_TICK_STEPS = Math.round(1000 / STEP), LC_WIN_STEPS = Math.round(2000 / STEP), LC_EXP_STEPS = Math.round(1250 / STEP);
+const LC_BURST = 30, LC_SHOCK = 2, LC_LINGER = 1500;
 // Chu Tước Chân Thân (Nguyên Tố > Hỏa, tuyệt kỹ): đứng yên niệm CT_CAST_MS (hồi chiêu CT_CD tính NGAY lúc bấm, kể cả khi hủy / bị ngắt). Trong lúc niệm vẫn kéo để ngắm tự do (client gửi hướng liên tục).
 // Mọi số đo tính bằng \"pixel game\" (1 pixel game = CT_PX = LN_PX = 4 đơn vị thế giới, cùng quy ước Hồng Liên / Phượng Dực): hạt bay về trận pháp CT_SEED_SPEED (120px/giây), Chu Tước bay CT_SPEED (270px/giây), bán kính nổ CT_R (120px).
 // Hấp thụ: CHỈ Hỏa Chủng của chính người niệm (hạt của đối thủ không hút được), qua hệ thống Hỏa Chủng dùng chung (fsAbsorb-cùng cơ chế fsRemove: mỗi hạt chỉ hấp thụ được đúng một lần). Hạt đang bị hút (s.pull) không nổ khi bị chạm và không hết hạn; hạt đã hấp thụ bị tiêu hủy vĩnh viễn kể cả khi hủy niệm.
@@ -127,7 +140,7 @@ const TH_BOOM_DMG = 30, TH_BOOM_SCALED = false, TH_LINGER = 1300;
 // Cách ly hai chiều: (1) đối phương không đi / lướt / dịch chuyển / bị đẩy xuyên qua tường (thân người R không được chồng vào vòng: giữ cách tâm tường >= BW_R + R); đối phương đang đứng sẵn trong vùng lúc tường mọc bị đẩy ra ngay;
 // (2) mọi đòn đánh (đạn bay, đường thẳng, vùng, kiếm xoay...) KHÔNG đi xuyên mặt tường theo cả hai chiều; đòn của đối phương bị chặn thì trừ độ bền bằng SÁT THƯƠNG THẬT (đã nhân Khí Lực / Thái Hư...), mỗi đòn chỉ một lần; đòn của chính chủ tường không bao giờ trừ độ bền.
 // Vùng / vụ nổ chỉ làm hại người cùng "phía" với điểm xuất phát của nó (phía = tập các tường mà điểm đó nằm trong). Đòn đánh thường cũng tính như mọi đòn khác (BW_BASIC_BLOCKS).
-const BW_CD = 10000, BW_MS = 4000, BW_STEPS = Math.max(1, Math.round(BW_MS / STEP)), BW_R = 240, BW_HP = 35;
+const BW_CD = 10000, BW_MS = 2000, BW_STEPS = Math.max(1, Math.round(BW_MS / STEP)), BW_R = 240, BW_HP = 35;
 const BW_HEAL = 5, BW_EV_STEPS = 60;       // 5 HP / giây
 const BW_HIT_LINGER = 800, BW_END_LINGER = 1300;   // ms (đồng hồ mô phỏng) còn gửi sự kiện trúng tường / tường tan cho client vẽ
 // Càn Khôn Phản Chấn (Phi nguyên tố > Vũ): vòm nửa hình tròn bán kính CK_R, nửa PHÍA TRƯỚC hướng đi, bám theo người tung trong CK_MS (đếm theo BƯỚC mô phỏng nên dừng cùng trận Ranked khi tạm dừng), hồi chiêu CK_CD tính từ lúc dùng.
@@ -143,6 +156,7 @@ const ratingOf = a => Number.isFinite(a && a.r) ? a.r : RATING_START;
 const DEFAULT_SK = ['thunder', 'fireball', 'ice', 'vitality', 'wind'];
 const SK = {
   thunder:  { name: 'Lôi Trạch', desc: 'Giữ nút rồi kéo để chọn vùng, thả ra để sét giáng xuống vùng đó (trong tầm 450). Sát thương 35.' },
+  loicau:   { name: 'Lôi Cầu', cd: LC_CD, desc: 'Kéo để chọn hướng, thả ra để phóng Lôi Cầu bay thẳng: 2 giây đầu 115 pixel/giây, sau đó 50 pixel/giây, biến mất khi chạm tường hoặc sau 10 giây. Điện trường bán kính 30 pixel gây 7 sát thương mỗi giây cho đối thủ trong vùng. Trong 2 giây đầu bấm lại để điện trường nở ra 45 pixel trong 1,25 giây, đồng thời nổ 30 sát thương lên đối thủ trong vùng và phát sóng xung kích 2 sát thương lên toàn bản đồ. Hồi chiêu 15 giây, tính từ lúc bấm lại (hoặc hết 2 giây / cầu biến mất sớm).' },
   fireball: { name: 'Hỏa Long Đạn', desc: 'Bắn một đầu rồng lửa theo hướng ngắm. Trúng người gây 20 sát thương, nổ và đẩy lùi đối thủ, để lại một Hỏa Chủng trên mặt đất trong 10 giây (đối thủ chạm vào sẽ nổ, mất 2 HP). Chạm tường chỉ nổ tan, không để lại Hỏa Chủng.' },
   ice:      { name: 'Băng Tỏa',  desc: 'Vùng băng quanh bạn, đóng băng đối thủ trong vùng 3 giây.' },
   vitality: { name: 'Sinh Mộc',  desc: 'Hồi 30 HP (tối đa 100).' },
@@ -159,7 +173,7 @@ const SK = {
   honglien: { name: 'Hồng Liên Nghiệp Hỏa', cd: LN_CD, desc: 'Kéo để chọn hướng, thả ra để phóng một nụ sen lửa bay thẳng, tối đa 200 pixel. Nụ sen nổ ngay khi trúng người, chạm tường hoặc hết tầm: nở thành đóa sen lửa (bán kính 20 pixel), gây 25 sát thương một lần cho mỗi đối thủ trong vùng và đẩy lùi ra xa tâm nổ. Khi sen tàn để lại đúng 3 Hỏa Chủng xếp đều quanh tâm nổ (đối thủ chạm vào sẽ nổ, mất 2 HP). Vẫn di chuyển được khi ngắm. Hồi chiêu 8 giây.' },
   thaihu:   { name: 'Thái Hư Thiên Phượng Ấn', cd: TH_CD, desc: 'Niệm 0,5 giây rồi kích hoạt Thiên Phượng trong 45 giây: mọi kỹ năng nhánh Hỏa gây thêm 30% sát thương và hút máu bằng 50% sát thương thật gây ra. Mỗi lần kỹ năng Hỏa gây sát thương thành công bạn nhận 1 tầng Thiên Hỏa (+2% sát thương, giữ 30 giây, mỗi tầng mới làm mới mọi tầng) và kéo dài Thiên Phượng thêm 4 giây. Đủ 10 tầng, đòn Hỏa trúng kế tiếp tiêu hết tầng và nổ thêm 30 sát thương lên mục tiêu. Hồi chiêu 100 giây.' },
   chutuoc:  { name: 'Chu Tước Chân Thân', cd: CT_CD, desc: 'Tuyệt kỹ: đứng yên niệm 3 giây (kéo để ngắm tự do), hút mọi Hỏa Chủng của bạn trên bản đồ về trận pháp (120 pixel/giây), mỗi hạt hút được cộng 2 sát thương nổ. Trận pháp gây 5 sát thương mỗi giây cho đối thủ đứng trong phạm vi. Niệm xong, thả tay để phóng Chu Tước bay thẳng 270 pixel/giây: trúng người gây 10 sát thương rồi nổ; chạm tường chỉ nổ. Vụ nổ bán kính 120 pixel gây 2 x số hạt đã hút (mỗi người một lần). Hồi chiêu 40 giây tính ngay lúc bấm, kể cả khi hủy hoặc bị ngắt; hạt đã hút không hoàn lại.' },
-  khituong: { name: 'Nguyên Thủy Khí Tường', cd: BW_CD, desc: 'Dựng một bức tường khí trong suốt hình trụ (bán kính 240) quanh chỗ bạn đứng, tồn tại 4 giây. Bạn được hồi 5 HP mỗi giây khi đứng trong tường. Đối thủ không thể đi xuyên tường, mọi chiêu thức không thể xuyên qua tường theo cả hai chiều. Chiêu của đối thủ trúng tường sẽ làm hao tường; tường vỡ khi bị đánh quá nhiều hoặc hết 2 giây.' },
+  khituong: { name: 'Nguyên Thủy Khí Tường', cd: BW_CD, desc: 'Dựng một bức tường khí trong suốt hình trụ (bán kính 240) quanh chỗ bạn đứng, tồn tại 2 giây. Bạn được hồi 5 HP mỗi giây khi đứng trong tường. Đối thủ không thể đi xuyên tường, mọi chiêu thức không thể xuyên qua tường theo cả hai chiều. Chiêu của đối thủ trúng tường sẽ làm hao tường; tường vỡ khi bị đánh quá nhiều hoặc hết 2 giây.' },
   tamkhi:   { name: 'Tam Khí Quy Lai', cd: 15000, desc: 'Hồi ngay 50 HP, sau đó mất dần 6 HP mỗi 1,5 giây (tổng mất tối đa 60 HP, không tự gây chết). Tăng 50% sát thương gây ra trong 7 giây. Hồi chiêu 15 giây.' },
   cankhon:  { name: 'Càn Khôn Phản Chấn', cd: CK_CD, desc: 'Dựng vòm nửa hình tròn (bán kính 90) phía trước hướng đang đi, bám theo bạn trong 1,5 giây (đứng yên thì giữ nguyên hướng; chưa từng đi thì theo hướng ngắm). Chặn đúng 1 đạn bay của đối thủ đi vào từ mặt cong rồi tan: đạn bị phản về phía đối thủ nhanh 120%, gây 80% sát thương gốc, giữ nguyên hiệu ứng phụ. Đạn vào từ mặt sau không bị chặn. Không phản được đòn đóng băng, đòn nổ vùng, đòn không phải đạn bay. Hồi chiêu 8 giây.' }
 };
@@ -466,7 +480,7 @@ const send = (ws, o) => { if (ws.readyState === 1) ws.send(JSON.stringify(o)); }
 function mkRoom(pub, ranked) {
   let c;
   do { c = String(1000 + Math.floor(Math.random() * 9000)); } while (rooms.has(c));
-  const r = { code: c, pub, host: '', players: [], proj: [], htEnd: [], ttEnd: [], tvEnd: [], hlEnd: [], lotus: [], seeds: [], fsEnd: [], cboom: [], trails: [], pdFx: [], thFx: [], traps: [], blasts: [], walls: [], wallEnd: [], wallHit: [], domes: [], domeEnd: [], zones: [], fx: [], ev: [], acc: 0, steps: 0, simT: 0, nextId: 1, chest: CHEST };
+  const r = { code: c, pub, host: '', players: [], proj: [], htEnd: [], ttEnd: [], tvEnd: [], hlEnd: [], lotus: [], orbs: [], orbEnd: [], lcFx: [], seeds: [], fsEnd: [], cboom: [], trails: [], pdFx: [], thFx: [], traps: [], blasts: [], walls: [], wallEnd: [], wallHit: [], domes: [], domeEnd: [], zones: [], fx: [], ev: [], acc: 0, steps: 0, simT: 0, nextId: 1, chest: CHEST };
   // rk: trạng thái trận Ranked. phase: wait (chờ đủ 2 người) -> ready (kiểm tra sẵn sàng) -> safe (khu an toàn 60s) -> round <-> between (nghỉ giữa vòng) -> over
   if (!ranked) r.sc = [0, 0]; // Phòng thường: tỉ số [người 0, người 1] (mỗi lần hạ gục +1; vượt 99 thì về 0-0). Ranked có bảng điểm vòng riêng (rk).
   if (ranked) r.rk = { phase: 'wait', score: [0, 0], round: 0, left: 0, w: -1, grace: [RK_GRACE_MS, RK_GRACE_MS], users: [], id: '', clear: false };
@@ -533,7 +547,7 @@ function rkReady(ws, on) {
 // Đưa cả hai về điểm xuất phát: đầy máu, hết hiệu ứng, hồi chiêu về 0, xóa mọi đạn / vùng / hiệu ứng còn sót. Giữ nguyên kỹ năng đã chọn (p.sk, p.mv).
 function rkReset(room) {
   room.players.forEach(p => { spawn(p); p.cdAt = {}; p.dashAt = 0; p.atkAt = 0; p.dx = p.i ? -1 : 1; p.dy = 0; p.tj = (p.tj | 0) + 1; p.inAt = Date.now(); });
-  room.proj = []; room.zones = []; room.fx = []; room.htEnd = []; room.ttEnd = []; room.tvEnd = []; room.hlEnd = []; room.lotus = []; room.seeds = []; room.fsEnd = []; room.cboom = []; room.trails = []; room.pdFx = []; room.thFx = []; room.traps = []; room.blasts = []; room.walls = []; room.wallEnd = []; room.wallHit = []; room.domes = []; room.domeEnd = []; room.ev = [];
+  room.proj = []; room.zones = []; room.fx = []; room.htEnd = []; room.ttEnd = []; room.tvEnd = []; room.hlEnd = []; room.lotus = []; room.orbs = []; room.orbEnd = []; room.lcFx = []; room.seeds = []; room.fsEnd = []; room.cboom = []; room.trails = []; room.pdFx = []; room.thFx = []; room.traps = []; room.blasts = []; room.walls = []; room.wallEnd = []; room.wallHit = []; room.domes = []; room.domeEnd = []; room.ev = [];
 }
 function rkBegin(room) {    // cả hai đã sẵn sàng: bắt đầu Khu an toàn (chỉ một lần cho cả trận)
   const rk = room.rk;
@@ -1500,6 +1514,72 @@ function lnStep(room) {
   }
   room.lotus = room.lotus.filter(l => room.simT - l.t0 < LN_LINGER);
 }
+// ---- Lôi Cầu ----
+// Cầu mới: sinh ngay tại người tung (cùng phía tường với người tung), bay theo hướng ngắm vừa nhận.
+function lcCast(room, p) {
+  room.orbs.push({ id: room.nextId++, o: p, x: p.x, y: p.y, x0: p.x, y0: p.y, dx: p.dx, dy: p.dy, a: Math.atan2(p.dy, p.dx), t0: room.simT, age: 0, win: true, ex: -1, te: 0, r: LC_R0, tk: [0, 0], wt: 0, e: null });
+}
+// Lệnh 'skill' của ô Lôi Cầu (đã qua kiểm tra chết / băng / choáng / hồi chiêu / Khu an toàn): đang trong 2 giây đầu của một cầu thì là KÍCH HOẠT LẠI, ngược lại là phóng cầu mới.
+function lcPress(room, p, m) {
+  if (p.dead) return;
+  const b = room.orbs.find(o => o.o === p && o.win);
+  if (b) { if (b.age < LC_WIN_STEPS && b.ex < 0) lcReact(room, p, b); return; }
+  if (room.orbs.some(o => o.o === p)) return; // mỗi người tối đa một cầu (hồi chiêu vốn đã bảo đảm)
+  setAim(p, m);
+  lcCast(room, p);
+}
+// Kích hoạt lại: b.ex đặt TRƯỚC khi gây sát thương (cờ chặn lần hai), rồi nổ + sóng xung kích đúng một lần, hồi chiêu bắt đầu tính từ đây.
+function lcReact(room, p, b) {
+  b.win = false; b.ex = 0; b.te = room.simT;
+  p.cdAt.loicau = Date.now() + LC_CD;
+  const hits = [], R0 = b.r; // bán kính lúc bấm (chưa nở)
+  for (const q of room.players) if (q !== p && !q.dead && bwSame(room, b.x, b.y, q) && Math.hypot(q.x - b.x, q.y - b.y) <= R0 + R) hits.push(q);
+  for (const q of hits) dmg(room, q, LC_BURST, 'lcb', p);                  // nổ: một lần, mỗi người một lần
+  bwAoe(room, p, b.x, b.y, b.x, b.y, R0, LC_BURST, 'loicau');              // Khí Tường: SAU khi xét người
+  for (const q of room.players) if (q !== p && !q.dead) dmg(room, q, LC_SHOCK, 'lcw', p); // sóng xung kích: toàn bản đồ, một lần
+  room.lcFx.push({ id: room.nextId++, k: 0, o: p.i, x: b.x, y: b.y, t: room.simT }, { id: room.nextId++, k: 1, o: p.i, x: b.x, y: b.y, t: room.simT });
+}
+// Gỡ cầu (trả về false để bộ lọc loại khỏi danh sách). Chưa kích hoạt lại mà cầu mất đi thì hồi chiêu bắt đầu từ lúc này.
+function lcEnd(room, b, why) {
+  b.e = [room.simT, b.x, b.y, why]; room.orbEnd.push(b);
+  if (b.win) { b.win = false; b.o.cdAt.loicau = Date.now() + LC_CD; }
+  return false;
+}
+// Một bước của một cầu: bay -> nở -> nhịp sát thương. Trả về false khi cầu đã mất.
+function lcTick(room, b, dt) {
+  const v = (b.age < LC_FAST_STEPS ? LC_V1 : LC_V2) * dt, x1 = b.x, y1 = b.y, owner = b.o;
+  let nx = x1 + b.dx * v, ny = y1 + b.dy * v;
+  let f = 1; // chạm mặt trong của tường khi LÕI (bán kính LC_CORE) chạm; chỉ chặn khi đang đi về phía tường
+  const lo = HT_WALL + LC_CORE;
+  const side = (a, bb, l, h) => { if (bb <= l && bb < a) f = Math.min(f, (a - l) / (a - bb)); else if (bb >= h && bb > a) f = Math.min(f, (h - a) / (bb - a)); };
+  side(x1, nx, lo, W - lo); side(y1, ny, lo, H - lo);
+  f = Math.max(0, f);
+  if (f < 1) { nx = x1 + (nx - x1) * f; ny = y1 + (ny - y1) * f; }
+  const wc = bwCut(room, owner.i, x1, y1, x1, y1, nx, ny); // Khí Tường: cắt đường bay tại mặt tường
+  if (wc) { nx = wc.x; ny = wc.y; }
+  b.x = nx; b.y = ny; b.age++;
+  if (wc) { bwHurt(room, wc.b, bwAmt(room, owner, LC_DPS, 'loicau'), owner, wc.x, wc.y); return lcEnd(room, b, 'wall'); }
+  if (f < 1) return lcEnd(room, b, 'wall');
+  if (b.age >= LC_LIFE_STEPS) return lcEnd(room, b, 'life');
+  if (b.win && b.age >= LC_WIN_STEPS) { b.win = false; owner.cdAt.loicau = Date.now() + LC_CD; } // hết 2 giây mà không bấm lại: hồi chiêu bắt đầu
+  if (b.ex >= 0 && b.ex < LC_EXP_STEPS) { b.ex++; b.r = LC_R0 + (LC_R1 - LC_R0) * b.ex / LC_EXP_STEPS; } // đang nở (đúng 75 bước = 1,25 giây)
+  for (let i = 0; i < b.tk.length; i++) if (b.tk[i] > 0) b.tk[i]--; // đồng hồ nhịp từng đối thủ chạy mọi bước
+  if (b.wt > 0) b.wt--;
+  if (room.rk && room.rk.phase !== 'round') return true; // Ranked ngoài vòng đấu: chỉ hiệu ứng
+  for (const q of room.players) {
+    if (q === owner || q.dead || b.tk[q.i] > 0 || !bwSame(room, b.x, b.y, q) || Math.hypot(q.x - b.x, q.y - b.y) > b.r + R) continue;
+    if (dmg(room, q, LC_DPS, 'lc', owner) !== false) b.tk[q.i] = LC_TICK_STEPS; // một nhịp, rồi phải đợi đủ 1 giây
+  }
+  if (b.wt <= 0) { b.wt = LC_TICK_STEPS; bwAoe(room, owner, b.x, b.y, b.x, b.y, b.r, LC_DPS, 'loicau'); } // Khí Tường của đối phương trong vùng: chịu sát thương mỗi giây như vùng độc
+  return true;
+}
+function lcStep(room) {
+  if (room.orbs.length) { const dt = STEP / 1000; room.orbs = room.orbs.filter(b => lcTick(room, b, dt)); }
+  if (room.orbEnd.length) room.orbEnd = room.orbEnd.filter(b => room.simT - b.e[0] < LC_LINGER);
+  if (room.lcFx.length) room.lcFx = room.lcFx.filter(e => room.simT - e.t < LC_LINGER);
+}
+const lcWinMs = (room, p) => { const b = room.orbs.find(o => o.o === p && o.win && o.ex < 0); return b ? Math.max(0, Math.round((LC_WIN_STEPS - b.age) * STEP)) : 0; };
+const lcPack = b => [b.id, b.o.i, +b.x0.toFixed(1), +b.y0.toFixed(1), +b.a.toFixed(4), +b.t0.toFixed(1), b.ex >= 0 ? +b.te.toFixed(1) : 0, b.e ? [+b.e[0].toFixed(1), +b.e[1].toFixed(1), +b.e[2].toFixed(1), b.e[3]] : 0];
 // ---- Chu Tước Chân Thân ----
 // Thả các hạt còn đang bị hút: về trạng thái bình thường tại vị trí hiện tại (hạn còn lại giữ nguyên, client nhận hạn mới qua s.life).
 function ctRelease(room, p) {
@@ -1955,6 +2035,7 @@ function step(room) {
     } finally { room.dmgScale = 1; }
   });
   if (born.length) room.proj.push(...born);
+  lcStep(room); // Lôi Cầu: cầu bay + điện trường + nhịp sát thương
   lnStep(room); // Hồng Liên Nghiệp Hỏa: sinh Hỏa Chủng khi sen tàn (trước fsStep để hạt vừa sinh bắt đầu tính từ bước này)
   room.players.forEach(p => ctStep(room, p)); // Chu Tước Chân Thân: hút hạt (trước fsStep: hạt bị hút không nổ / hết hạn trong bước này)
   fsStep(room); // Hỏa Chủng: sau phần đạn (hạt vừa sinh ra trong bước này bắt đầu tính từ bước này)
@@ -1996,7 +2077,7 @@ function step(room) {
     return true;
   });
   room.fx = room.fx.filter(f => now < f.end);
-  if (room.rk && room.rk.clear) { room.rk.clear = false; room.walls = []; room.domes = []; room.domeEnd = []; room.proj = []; room.zones = []; room.seeds = []; room.lotus = []; room.cboom = []; } // hết vòng: không để đạn / vùng còn bay tiếp
+  if (room.rk && room.rk.clear) { room.rk.clear = false; room.walls = []; room.domes = []; room.domeEnd = []; room.proj = []; room.zones = []; room.seeds = []; room.lotus = []; room.orbs = []; room.orbEnd = []; room.lcFx = []; room.cboom = []; } // hết vòng: không để đạn / vùng còn bay tiếp
 }
 
 function snapshot(room) {
@@ -2013,6 +2094,7 @@ function snapshot(room) {
       pd: p.pd ? Math.round(p.pd.left * STEP) : 0, pc: p.pdc ? Math.round(p.pdc.left * STEP) : 0, sm: +speedMul(p, now).toFixed(3),   // Phượng Dực Thiển: ms còn lại, ms niệm còn lại, hệ số tốc độ (client dự đoán di chuyển)
       th: p.th ? [Math.round(p.th.left * STEP), p.th.n, p.th.n > 0 ? Math.round(p.th.sl * STEP) : 0] : 0, tc: p.thc ? Math.round(p.thc.left * STEP) : 0,   // Thái Hư Thiên Phượng Ấn: [ms Thiên Phượng còn lại, số tầng Thiên Hỏa, ms còn lại của các tầng] (0 = không có), ms niệm còn lại
       ck: p.ct ? [p.ct.ph, Math.round(p.ct.left * STEP), p.ct.n, +p.ct.dx.toFixed(2), +p.ct.dy.toFixed(2)] : 0,   // Chu Tước Chân Thân: [pha (0 niệm, 1 đã hiện thân), ms niệm còn lại, số hạt đã hút, hướng ngắm x, y] (0 = không niệm)
+      lw: lcWinMs(room, p),   // Lôi Cầu: ms còn lại để bấm lại (0 = không có cầu đang chờ kích hoạt lại)
       ta: p.ttAim ? 1 : 0,   // đang ngắm Tuyết Tẫn Phá Thiên (hướng ngắm lấy từ dx, dy)
       mv: p.mv || null, mc: p.mv ? Math.max(0, (p.cdAt[p.mv] || 0) - now) : 0,  // Thân Pháp đang trang bị (thay Lướt) + hồi chiêu còn lại (ms)
       tj: p.tj | 0, tl: p.tp ? (p.tp.pts.length - p.tp.n - 1) * TP_HOP_STEPS + Math.max(0, p.tp.wait) : 0,  // dịch chuyển: số lần đã nhảy (để client không nội suy qua chỗ nhảy), số bước còn lại
@@ -2040,6 +2122,8 @@ function snapshot(room) {
     hl: room.hlEnd.concat(room.proj.filter(b => b.k === 'hl')).map(hlPack),
     // Hồng Liên Nghiệp Hỏa: ln = nụ sen đang bay [mã, chủ, x0, y0, góc, thời điểm phóng]; lx = vụ nổ [mã (= mã nụ sen), chủ, x, y, góc, thời điểm nổ, lý do, x0, y0, thời điểm phóng (để client vẽ nốt nụ sen cho tới đúng lúc nổ)]; gửi lặp trong LN_LINGER, client nhận diện bằng mã nên hiệu ứng một-lần chỉ phát một lần
     ln: room.proj.filter(b => b.k === 'ln').map(b => [b.id, b.o.i, +b.x0.toFixed(1), +b.y0.toFixed(1), +b.a.toFixed(4), +b.t0.toFixed(1)]),
+    lc: room.orbEnd.concat(room.orbs).map(lcPack),
+    lf: room.lcFx.map(e => [e.id, e.k, e.o, Math.round(e.x), Math.round(e.y), +e.t.toFixed(1)]),
     lx: room.lotus.map(l => [l.id, l.o, +l.x.toFixed(1), +l.y.toFixed(1), +l.a.toFixed(4), +l.t0.toFixed(1), l.why, +l.x0.toFixed(1), +l.y0.toFixed(1), +l.tl.toFixed(1)]),
     // Hỏa Chủng: fs = hạt đang có [mã, chủ, x, y, thời điểm sinh (đồng hồ mô phỏng), sống bao nhiêu ms]; fe = hạt vừa kết thúc [mã, chủ, x, y, thời điểm sinh, thời điểm kết thúc, lý do]; gửi lặp trong FS_LINGER, client nhận diện bằng mã
     fs: room.seeds.map(s => [s.id, s.o, +s.x.toFixed(1), +s.y.toFixed(1), +s.t0.toFixed(1), s.pull != null ? Math.round(room.simT - s.t0 + s.left * STEP) : Math.round(s.life)]),   // hạt đang bị hút: hạn còn lại đứng yên nên hạn gửi đi luôn dời theo đồng hồ
@@ -2165,6 +2249,7 @@ function game(ws, m) {
   } else if (m.t === 'skill') {
     const id = p.sk[m.i | 0];
     if (!id || id === 'chutuoc' || now < (p.cdAt[id] || 0)) return; // Chu Tước Chân Thân chỉ dùng qua lệnh 'ct'
+    if (id === 'loicau') return lcPress(room, p, m); // Lôi Cầu: phóng / kích hoạt lại; hồi chiêu tự tính trong lcReact / lcEnd / lcTick (không dùng hồi chiêu chung bên dưới)
     if (id === 'khongkiem' && !p.swords.some(s => now < s.end)) return; // không có Kiếm Ảnh: không làm gì, không tính hồi chiêu
     if (id === 'phuongduc') { if (p.dead || p.pd || p.pdc) return; setAim(p, m); p.pdc = { left: PD_CAST_STEPS }; return; } // niệm 0,5s; hồi chiêu tính khi niệm xong (pdStep), đang dùng / đang niệm thì không dùng lại
     if (id === 'thaihu') { if (p.dead || p.thc || (p.th && p.th.left > 0)) return; setAim(p, m); p.thc = { left: TH_CAST_STEPS }; return; } // niệm; hồi chiêu tính khi niệm xong (thStep); đang niệm / Thiên Phượng còn thì không dùng lại
@@ -2180,7 +2265,7 @@ const LOBBY_MSG = new Set(['create', 'quick', 'join', 'pve', 'rooms', 'ready', '
 wss.on('connection', (ws, req) => {
   ws.ip = clientIp(req); ws.user = null;
   ws.on('error', () => {}); // gói tin quá lớn / kết nối hỏng: ws tự đóng kết nối, không để lỗi làm sập server
-  send(ws, { t: 'hello', W, H, R, SPEED, MAXHP, CD, CHEST, CHEST_RANGE, SK, DASH_DIST, DASH_MS: DASH_STEPS * STEP, DASH_CD, THUNDER_R, THUNDER_RANGE, THUNDER_DELAY, THUNDER_MS, QI_MS, KA_SPIN, KA_MAX, KA_LIFE, KA_LEN, KA_HALFW, KK_SPEED, KK_WINDUP_MS: KK_WINDUP_STEPS * STEP, HT_SPEED, HT_TRAIL, HT_WALL, TT_SPEED, TT_TRAIL, TT_TRAP_MS, TV_SPEED, TV_TRAIL, TV_MS, HL_SPEED, LN_SPEED, LN_RANGE, LN_R, LN_ANIM_MS, PD_MS, TH_MS, TH_CAST_MS, TH_STACK_MAX, TH_STACK_MS, PD_TRAIL_MS, PD_EXP_R, PD_TRAIL_R, TT_HALFW, TT_TAIL, KT_R, BW_R, BW_MS, BW_HP, CK_R, CK_MS, DUM_RANGE, CT_CAST_MS, CT_SPEED, CT_R, CT_ANIM_MS, CT_FIRE_MS, CT_SEED_SPEED, FX: FX_PUBLIC });
+  send(ws, { t: 'hello', W, H, R, SPEED, MAXHP, CD, CHEST, CHEST_RANGE, SK, DASH_DIST, DASH_MS: DASH_STEPS * STEP, DASH_CD, THUNDER_R, THUNDER_RANGE, THUNDER_DELAY, THUNDER_MS, QI_MS, KA_SPIN, KA_MAX, KA_LIFE, KA_LEN, KA_HALFW, KK_SPEED, KK_WINDUP_MS: KK_WINDUP_STEPS * STEP, HT_SPEED, HT_TRAIL, HT_WALL, TT_SPEED, TT_TRAIL, TT_TRAP_MS, TV_SPEED, TV_TRAIL, TV_MS, HL_SPEED, LN_SPEED, LN_RANGE, LN_R, LN_ANIM_MS, LC_V1, LC_V2, LC_CORE, LC_R0, LC_R1, LC_FAST_MS: LC_FAST_STEPS * STEP, LC_EXP_MS: LC_EXP_STEPS * STEP, LC_LINGER, PD_MS, TH_MS, TH_CAST_MS, TH_STACK_MAX, TH_STACK_MS, PD_TRAIL_MS, PD_EXP_R, PD_TRAIL_R, TT_HALFW, TT_TAIL, KT_R, BW_R, BW_MS, BW_HP, CK_R, CK_MS, DUM_RANGE, CT_CAST_MS, CT_SPEED, CT_R, CT_ANIM_MS, CT_FIRE_MS, CT_SEED_SPEED, FX: FX_PUBLIC });
   ws.on('message', raw => {
     let m; try { m = JSON.parse(raw); } catch { return; }
     if (!m || typeof m !== 'object') return;
