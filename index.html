@@ -297,7 +297,7 @@ function on(m) {
     me = m.me; S = null; floats = []; parts = []; rings = []; disp = [{}, {}]; playing = true;
     resetSync(); releaseAll(); aim.x = me ? -1 : 1; aim.y = 0; fxClear();
     // hàng hiệu ứng trạng thái: phòng tập có nút Thoát ở trên nên dời xuống dưới nút
-    pve = !!m.pve; rkMode = !!m.rk; reconn = false; rkReset(); fxRow.style.top = (pve || rkMode) ? '76px' : '40px'; chestPos = m.chest || G.CHEST; ground = mkGround(chestPos); windFx.clear(); slashFx.clear(); tpFx.clear(); kaView.clear(); kaGhost = []; kkView.clear(); kkGhost = []; htSeen.clear(); htDraw = []; tvReset(); hlReset(); lnReset(); lcReset(); pdReset(); thReset(); ttReset(); ctReset(); ktReset(); bwReset(); ckReset(); camCur = camSm = null; camTj = 0; hitFx = []; boomDone.clear(); shake.amp = 0;
+    pve = !!m.pve; rkMode = !!m.rk; reconn = false; rkReset(); fxRow.style.top = (pve || rkMode) ? '76px' : '40px'; chestPos = m.chest || G.CHEST; ground = mkGround(chestPos); windFx.clear(); slashFx.clear(); tpFx.clear(); kaView.clear(); kaGhost = []; kkView.clear(); kkGhost = []; htSeen.clear(); htDraw = []; tvReset(); hlReset(); lnReset(); lcReset(); seReset(); pdReset(); thReset(); ttReset(); ctReset(); ktReset(); bwReset(); ckReset(); camCur = camSm = null; camTj = 0; hitFx = []; boomDone.clear(); shake.amp = 0;
     closeOverlays(true); $('chest').classList.remove('on'); $('lobby').classList.remove('on'); $('ui').classList.add('on'); $('bLeaveWait').style.display = 'none';
     $('info').textContent = pve ? 'Phòng tập' : 'Phòng ' + m.code + (rkMode ? ' · Xếp hạng' : '');
     $('exitBtn').style.display = (pve || rkMode) ? 'block' : 'none'; $('exitBtn').textContent = rkMode ? 'Đầu hàng' : 'Thoát phòng tập';
@@ -963,6 +963,7 @@ const STATUS_ICON = {
   thien_phuong: [['o..Y..o', 'oR.Y.Ro', 'RrYwYrR', '.RrYrR.', '..rYr..', '.o.Y.o.', '..o.o..'], PAL], // phượng lửa: Thiên Phượng
   thien_hoa: [['...o...', '..oYo..', '.oYwYo.', '.rYYYr.', '.rrYrr.', '..rrr..', '...K...'], PAL],   // ngọn lửa: tầng Thiên Hỏa (chữ trên icon = số tầng)
   stun: [['...Y...', '..YYY..', 'YYYwYYY', '.YYYYY.', '..YYY..', '.YY.YY.', '.Y...Y.'], PAL],            // ngôi sao: choáng
+  static_elec: [['...wY..', '..wYY..', '.wYYY..', '..wYYY.', '...wY..', '..wY...', '.wY....'], PAL], // tia sét: Tĩnh Điện (chữ trên icon = số tầng; khi bảng sprite tải xong thì thay bằng biểu tượng trong bảng)
   burn: [['..R....', '.RoR.R.', '.RoYoR.', 'RoYwYoR', 'RoYYYoR', '.RrYrR.', '..rKr..'], PAL],            // ngọn lửa đang bén: Cháy (debuff của mọi sát thương Hỏa)
   _: [['..vvv..', '.v...v.', '.....v.', '...vv..', '...v...', '.......', '...v...'], PAL]                  // chưa có icon
 };
@@ -977,9 +978,11 @@ function fxClear() { fxRow.innerHTML = ''; fxEls.clear(); fxKey = ''; }
 function fxMake(id, debuff) {
   const [rows, pal] = STATUS_ICON[id] || STATUS_ICON._, c = document.createElement('canvas'), prev = L;
   c.width = c.height = 7; L = c.getContext('2d'); drawMap(rows, pal, 0, 0); L = prev;
+  if (id === 'static_elec') seFxIcon(c);
   const el = document.createElement('div'); el.className = 'fxi ' + (debuff ? 'debuff' : 'buff');
   el.title = (G.FX && G.FX[id] && G.FX[id].name) || id;
   const ft = document.createElement('span'), fb = document.createElement('div'); ft.className = 'ft'; fb.className = 'fb';
+  if (id === 'static_elec') fb.style.display = 'none'; // Tĩnh Điện không có đồng hồ đếm ngược (tầng chỉ mất khi bị kích nổ / chết)
   el.append(c, ft, fb);
   return { el, ft, fb, txt: '' };
 }
@@ -987,6 +990,7 @@ function updateStatus(now, mp) {
   const age = now - recvAt, def = id => (G.FX && G.FX[id]) || {};
   const list = (mp.fx || []).map(([id, rem, dur]) => ({ id, rem: rem - age, dur })).filter(e => e.rem > 0)
     .sort((a, b) => !!def(a.id).debuff - !!def(b.id).debuff); // buff trước, debuff sau (sắp xếp ổn định)
+  if (mp.se > 0) { list.push({ id: 'static_elec', rem: Infinity, dur: 1 }); list.sort((a, b) => !!def(a.id).debuff - !!def(b.id).debuff); } // Tĩnh Điện: số tầng lấy từ mp.se (server), không có hạn
   const key = list.map(e => e.id).join(',');
   if (key !== fxKey) { // chỉ dựng lại DOM khi tập hiệu ứng đổi
     fxKey = key;
@@ -994,7 +998,7 @@ function updateStatus(now, mp) {
     list.forEach(e => { let o = fxEls.get(e.id); if (!o) fxEls.set(e.id, o = fxMake(e.id, !!def(e.id).debuff)); fxRow.appendChild(o.el); });
   }
   list.forEach(e => {
-    const o = fxEls.get(e.id), t = e.id === 'thien_hoa' && mp.th ? String(mp.th[1]) : e.rem >= 10000 ? String(Math.ceil(e.rem / 1000)) : (e.rem / 1000).toFixed(1); // Thiên Hỏa: hiện số tầng (thanh bên dưới = thời gian còn lại của các tầng)
+    const o = fxEls.get(e.id), t = e.id === 'static_elec' ? String(mp.se) : e.id === 'thien_hoa' && mp.th ? String(mp.th[1]) : e.rem >= 10000 ? String(Math.ceil(e.rem / 1000)) : (e.rem / 1000).toFixed(1); // Thiên Hỏa: hiện số tầng (thanh bên dưới = thời gian còn lại của các tầng)
     if (o.txt !== t) { o.txt = t; o.ft.textContent = t; }
     o.fb.style.width = Math.max(0, Math.min(100, e.rem / e.dur * 100)) + '%';
   });
@@ -1044,6 +1048,7 @@ function impact(e, now) {
   else if (e.k === 'tv') { burst(x, y, 10, 55, TV_COLS, 320, 1); rings.push({ x, y, t0: now, c: '#ff2a3a', r0: 2, r1: 9, life: 240 }); } // Tinh Vẫn Hỏa trúng người (phải đứng trước nhánh theo sát thương)
   else if (e.k === 'lc') { burst(x, y, 8, 50, ELEC, 300, 1); lcZaps.push({ x, y, t0: now }); } // Lôi Cầu: nhịp điện trường 7 sát thương (phải đứng trước nhánh theo sát thương)
   else if (e.k === 'lcb') { burst(x, y, 24, 100, BOOM, 380, 2); rings.push({ x, y, t0: now, c: '#fff', r0: 2, r1: 14, life: 240 }, { x, y, t0: now, c: '#8a8aff', r0: 3, r1: 22, life: 360 }); lcZaps.push({ x, y, t0: now }); addShake(now, 3, 260); } // Lôi Cầu: nổ 30 sát thương lúc kích hoạt lại
+  else if (e.k === 'se') { burst(x, y, Math.min(26, 8 + e.v * 2), 95, ELEC, 320, 1); lcZaps.push({ x, y, t0: now }); } // Tĩnh Điện: sát thương kích nổ (2 / tầng; phải đứng trước nhánh theo sát thương)
   else if (e.k === 'lcw') { burst(x, y, 6, 40, ELEC, 260, 1); lcZaps.push({ x, y, t0: now }); } // Lôi Cầu: sóng xung kích toàn bản đồ (2 sát thương)
   else if (bv === 20) { burst(x, y, 28, 60, FIRE, 450, 2); rings.push({ x, y, t0: now, c: '#ffb02e', r0: 2, r1: 11, life: 300 }); }
   else if (bv === 35) { // sét trúng người: nổ mạnh
@@ -2053,6 +2058,64 @@ function lcCollect(V, T) {
   lcSeen.forEach((v, id) => { if (!live.has(id)) lcSeen.delete(id); });
   lcFxSeen.forEach(id => { if (!liveFx.has(id)) lcFxSeen.delete(id); });
 }
+// ================= TĨNH ĐIỆN (Nhánh Lôi): số tầng + hoạt ảnh cộng tầng / kích nổ =================
+// Server quyết định tất cả (cộng tầng, kích nổ, sát thương, choáng); client chỉ VẼ: S.p[i].se = số tầng, S.sx = sự kiện [mã, loại (0 cộng tầng, 1 kích nổ), người bị trúng, số tầng, thời điểm] (gửi lặp, nhận diện bằng mã nên chỉ phát một lần).
+// Bảng sprite static_electricity.png (nền trong suốt, server phục vụ cùng thư mục): hàng 1 = 4 khung vòng điện (cộng tầng), hàng 2 = 4 khung nổ (kích nổ), ô dưới-trái = biểu tượng. Toạ độ khung tính theo ảnh gốc 1536x1024 và tự co theo kích thước thật của file.
+// Chưa có ảnh: dùng hạt / vòng sẵn có làm hiệu ứng dự phòng, số tầng và biểu tượng pixel vẫn hiện bình thường.
+const SEIMG = new Image();
+SEIMG.onload = () => { fxEls.forEach((o, id) => { if (id === 'static_elec') seFxIcon(o.el.querySelector('canvas')); }); };
+SEIMG.src = '/static_electricity.png';
+const SE_REF = 1536, SE_APPLY = [[227, 196], [586, 187], [962, 186], [1331, 194]], SE_APPLY_SZ = 330, SE_BOOM = [[209, 565], [585, 573], [963, 567], [1336, 576]], SE_BOOM_SZ = 370, SE_ICON = [157, 886, 190];
+const SE_APPLY_FR_MS = 70, SE_BOOM_FR_MS = 90, SE_APPLY_DIA = 44, SE_BOOM_DIA = 64;
+let seDraw = []; const seSeen = new Set();
+function seReset() { seDraw = []; seSeen.clear(); }
+function seCell(g, c, sz, dx, dy, dw, dh) { // vẽ một ô vuông tâm c, cạnh sz (toạ độ ảnh gốc) vào (dx, dy, dw, dh)
+  const k = SEIMG.naturalWidth / SE_REF;
+  g.save(); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
+  g.drawImage(SEIMG, (c[0] - sz / 2) * k, (c[1] - sz / 2) * k, sz * k, sz * k, dx, dy, dw, dh);
+  g.restore();
+}
+function seIconDraw(g, x, y, w) { if (!SEIMG.naturalWidth) return false; seCell(g, [SE_ICON[0], SE_ICON[1]], SE_ICON[2], x, y, w, w); return true; }
+function seFxIcon(c) { if (!c || !SEIMG.naturalWidth) return; c.width = c.height = 28; const g = c.getContext('2d'); g.clearRect(0, 0, 28, 28); seIconDraw(g, 0, 0, 28); }
+function seSpr(fr, sz, i, x, y, dia, al, add) {
+  cx.save(); cx.translate(snapPx(x), snapPx(y));
+  if (add) cx.globalCompositeOperation = 'lighter';
+  cx.globalAlpha = Math.max(0, Math.min(1, al));
+  seCell(cx, fr[i], sz, -dia / 2, -dia / 2, dia, dia); cx.restore();
+}
+function seCollect(V, T, pos) {
+  const live = new Set(), vt = Math.min(V.t, S.st + 100);
+  (S.sx || []).forEach(h => {
+    const [id, k, i, , t] = h;
+    if (vt < t) return; live.add(id);
+    if (seSeen.has(id)) return; seSeen.add(id);
+    if (vt - t > 400) return; // vào xem muộn / mất gói: không phát lại
+    seDraw.push({ k, i, t0: T });
+    if (!SEIMG.naturalWidth) { // hiệu ứng dự phòng khi chưa có bảng sprite
+      const p = pos[i]; if (!p) return; const x = p.x / 4, y = p.y / 4 - 6;
+      if (k === 0) { burst(x, y, 6, 40, ELEC, 260, 1); rings.push({ x, y, t0: T, c: '#bfbfff', r0: 3, r1: 12, life: 240 }); }
+      else { burst(x, y, 26, 110, BOOM, 400, 2); rings.push({ x, y, t0: T, c: '#fff', r0: 3, r1: 20, life: 260 }, { x, y, t0: T, c: '#8a8aff', r0: 3, r1: 30, life: 380 }); }
+    }
+    if (k === 1) addShake(T, 2, 220);
+  });
+  seSeen.forEach(id => { if (!live.has(id)) seSeen.delete(id); });
+}
+function drawSeFx(T, pos) {
+  seDraw = seDraw.filter(e => T - e.t0 < (e.k ? 4 * SE_BOOM_FR_MS : 4 * SE_APPLY_FR_MS) + 40);
+  if (!SEIMG.naturalWidth) return;
+  seDraw.forEach(e => {
+    const p = pos[e.i]; if (!p) return; const age = T - e.t0, x = p.x / 4, y = p.y / 4 - 6;
+    if (e.k === 0) { const i = Math.min(3, age / SE_APPLY_FR_MS | 0); seSpr(SE_APPLY, SE_APPLY_SZ, i, x, y, SE_APPLY_DIA, 1, false); seSpr(SE_APPLY, SE_APPLY_SZ, i, x, y, SE_APPLY_DIA, .25, true); }
+    else { const i = Math.min(3, age / SE_BOOM_FR_MS | 0); seSpr(SE_BOOM, SE_BOOM_SZ, i, x, y, SE_BOOM_DIA, 1, false); seSpr(SE_BOOM, SE_BOOM_SZ, i, x, y, SE_BOOM_DIA, .3, true); }
+  });
+}
+// Chỉ báo số tầng trên đầu mỗi người (cả hai bên đều thấy): đặt cạnh thanh HP, trong hệ toạ độ đã dịch tới người.
+function drawSeBadge(by, n) {
+  const x = 14, y = by - 2;
+  px(x - 1, y - 1, '#000', 18, 9); px(x, y, '#2a2a7a', 16, 7);
+  if (!seIconDraw(L, x + 1, y, 7)) drawMap(STATUS_ICON.static_elec[0], PAL, x + 1, y);
+  num(n, x + 12, y + 1, '#dfe0ff');
+}
 function drawLcHead(T) {
   const fallback = !LCIMG.naturalWidth;
   lcDraw.forEach(d => {
@@ -2975,6 +3038,7 @@ function frame(T) {
   hlCollect(V, T); fsCollect(V, T); // Hỏa Long Đạn + Hỏa Chủng
   lnCollect(V, T);           // Hồng Liên Nghiệp Hỏa: nụ sen + đóa sen nở
   lcCollect(V, T);           // Lôi Cầu: cầu + điện trường + nổ / sóng xung kích
+  seCollect(V, T, pos);      // Tĩnh Điện: sự kiện cộng tầng / kích nổ
   ktCollect(V, T);           // Khí Thuẫn: vụ nổ
   bwCollect(V, now, T);      // Nguyên Thủy Khí Tường: tường + lượt trúng + vỡ
   ckCollect(V, now, T);      // Càn Khôn Phản Chấn: vòm + hiệu ứng phản
@@ -3137,6 +3201,7 @@ function frame(T) {
     // choáng: của mình theo gói mới nhất (khớp lúc được điều khiển lại), chỉ bắt đầu hiện khi hình ảnh đã tới lúc nổ; của đối thủ theo thời điểm nội suy. Hết giờ là tắt ngay.
     const stunMs = i === me ? ((V.a.p[i].st > 0 || V.b.p[i].st > 0) ? mp.st - (now - recvAt) : 0) : p.st - Math.max(0, V.t - V.a.st);
     drawTtBow(i, T, q, camY); // nỏ băng trên đầu (summon / ngắm / bắn)
+    if (!dead && p.se > 0) drawSeBadge(Math.round(top) - 7, p.se); // Tĩnh Điện: số tầng trên người (của mình và đối thủ)
     if (!dead) { drawThCast(i, V, T); drawThStacks(i, V, T); } // Thái Hư Thiên Phượng Ấn: hiệu ứng niệm + số tầng Thiên Hỏa
     if (stunMs > 0 && !dead) drawStunStars(T, isDummy && !p.act ? Math.round(top) - 5 : Math.round(top) - 7 - 9 - (i === me ? 19 : 15));
     cx.restore();
@@ -3145,7 +3210,7 @@ function frame(T) {
   drawKa(T, true);  // Kiếm Ảnh: kiếm ở phía trước người + kiếm đang tan biến
   drawKk(T);        // Khống Kiếm: kiếm đang phóng / đang bay / đang tan
   drawHtHead(T);    // Huyết Tiễn: đầu tên + hiệu ứng kết thúc
-  drawPdFx(T, pos); drawThFx(T, pos); drawHlHead(T); drawLnHead(T); drawLcHead(T); drawFsFx(T); drawCtPhoenix(V, T, pos); drawCtFx(T); // Hỏa Long Đạn: đầu rồng + vụ nổ; Hỏa Chủng: nổ khi bị chạm / tắt dần
+  drawPdFx(T, pos); drawThFx(T, pos); drawHlHead(T); drawLnHead(T); drawLcHead(T); drawSeFx(T, pos); drawFsFx(T); drawCtPhoenix(V, T, pos); drawCtFx(T); // Hỏa Long Đạn: đầu rồng + vụ nổ; Hỏa Chủng: nổ khi bị chạm / tắt dần
   drawTvFlames(T, pos); drawTvFades(T); drawTvHead(T); // Tinh Vẫn Hỏa: ngọn lửa quỷ, hoạt ảnh tan, đầu đạn + hiệu ứng biến mất
   drawTtArrows(T); drawTtFx(T); // Tuyết Tẫn Phá Thiên: mũi tên + vệt, tia nổ, mảnh băng
   drawKtShields(V, T, pos); drawKtBlasts(V); // Khí Thuẫn: khiên quanh người + vụ nổ
