@@ -11,6 +11,78 @@ const CHEST = { x: 600, y: 350 }, CHEST_RANGE = 110;
 const SPAWN = [{ x: 150, y: 350 }, { x: 1050, y: 350 }];
 // Phòng tập (PvE): hình nộm đứng giữa đấu trường nên rương được dời lên phía trên
 const PVE_SPAWN = { x: 350, y: 350 }, PVE_DUMMY = { x: W / 2, y: H / 2 }, PVE_CHEST = { x: 600, y: 130 };
+// ---- Vật cản của bản đồ (cây thông, người tuyết, hộp quà, đèn, vòng chuông, bụi cây, hàng rào, dây đèn, viền tuyết) ----
+// Lưới ô OB_CELL x OB_CELL đơn vị: 1 = vật cản. Server gửi nguyên lưới cho client (hello.OBM) nên hai bên luôn dùng đúng một bản.
+// OBP = ô mà TÂM người chơi không được đứng (vật cản nở thêm bán kính R). Mọi di chuyển dùng obMove nên server và dự đoán của client cho cùng kết quả.
+const OB_CELL = 4;
+let OBW = 0, OBH = 0, OB = null, OBP = null;
+function obInit(bytes, w, h, r) {
+  OBW = Math.ceil(w / OB_CELL); OBH = Math.ceil(h / OB_CELL);
+  OB = new Uint8Array(OBW * OBH);
+  for (let i = 0; i < OB.length; i++) OB[i] = (bytes[i >> 3] >> (i & 7)) & 1;
+  OBP = OB.slice();
+  const rc = Math.ceil(r / OB_CELL) + 1, hc = OB_CELL / 2;
+  for (let cy = 0; cy < OBH; cy++) for (let cx = 0; cx < OBW; cx++) {
+    const i = cy * OBW + cx;
+    if (!OB[i]) continue;
+    if (cx > 0 && cx < OBW - 1 && cy > 0 && cy < OBH - 1 && OB[i - 1] && OB[i + 1] && OB[i - OBW] && OB[i + OBW]) continue; // ô bên trong: đã được ô biên phủ
+    const ox = cx * OB_CELL + hc, oy = cy * OB_CELL + hc;
+    for (let ty = Math.max(0, cy - rc); ty <= Math.min(OBH - 1, cy + rc); ty++) for (let tx = Math.max(0, cx - rc); tx <= Math.min(OBW - 1, cx + rc); tx++) {
+      const dx = Math.max(Math.abs(tx * OB_CELL + hc - ox) - hc, 0), dy = Math.max(Math.abs(ty * OB_CELL + hc - oy) - hc, 0);
+      if (dx * dx + dy * dy <= r * r) OBP[ty * OBW + tx] = 1;
+    }
+  }
+}
+const obCell = (g, x, y) => { const cx = Math.floor(x / OB_CELL), cy = Math.floor(y / OB_CELL); return cx < 0 || cy < 0 || cx >= OBW || cy >= OBH ? 1 : g[cy * OBW + cx]; };
+const obAt = (x, y) => OB ? obCell(OB, x, y) : 0;   // điểm (đạn) nằm trong vật cản?
+const obPB = (x, y) => OBP ? obCell(OBP, x, y) : 0; // tâm người chơi đứng ở đây có chạm vật cản?
+// Điểm đứng được gần nhất (dùng khi bị đẩy / dịch chuyển / sinh ra sát vật cản)
+function obFree(x, y) {
+  if (!OBP || !obPB(x, y)) return [x, y];
+  const c0x = Math.floor(x / OB_CELL), c0y = Math.floor(y / OB_CELL); let best = null, bd = 1e18;
+  for (let r = 1; r < 60 && !best; r++) for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+    if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+    const cx = c0x + dx, cy = c0y + dy; if (cx < 0 || cy < 0 || cx >= OBW || cy >= OBH || OBP[cy * OBW + cx]) continue;
+    const px = cx * OB_CELL + OB_CELL / 2, py = cy * OB_CELL + OB_CELL / 2, d = (px - x) * (px - x) + (py - y) * (py - y);
+    if (d < bd) { bd = d; best = [px, py]; }
+  }
+  return best || [x, y];
+}
+// Đi từ (x, y) tới (nx, ny), bị vật cản chặn và trượt dọc mặt vật cản; chia nhỏ để không xuyên qua. Trả về [x, y] mới.
+function obMove(x, y, nx, ny) {
+  if (!OBP) return [nx, ny];
+  if (obPB(x, y)) { const f = obFree(x, y); x = f[0]; y = f[1]; }
+  const n = Math.max(1, Math.ceil(Math.hypot(nx - x, ny - y) / 2)), sx = (nx - x) / n, sy = (ny - y) / n;
+  let cx = x, cy = y;
+  for (let i = 0; i < n; i++) {
+    const tx = cx + sx, ty = cy + sy;
+    if (!obPB(tx, ty)) { cx = tx; cy = ty; }
+    else if (!obPB(tx, cy)) cx = tx;
+    else if (!obPB(cx, ty)) cy = ty;
+    else break;
+  }
+  return [cx, cy];
+}
+// Tỉ lệ (0..1) của đoạn (x0, y0) -> (x1, y1) đi được trước khi chạm vật cản; 1 = không chạm. lead > 0: lấy điểm cách tâm lead đơn vị phía trước (đạn có lõi);
+// lead = 0: đạn xuất phát bên trong vật cản thì được phép bay ra ngoài (không bị chết ngay).
+function obClip(x0, y0, x1, y1, lead) {
+  if (!OB) return 1;
+  const dx = x1 - x0, dy = y1 - y0, len = Math.hypot(dx, dy); if (len < 1e-9) return 1;
+  lead = lead || 0;
+  const lx = dx / len * lead, ly = dy / len * lead, n = Math.max(1, Math.ceil(len));
+  let inside = !lead && obAt(x0, y0), last = 0;
+  if (lead && obAt(x0 + lx, y0 + ly)) return 0;
+  for (let i = 1; i <= n; i++) {
+    const t = i / n, hit = obAt(x0 + dx * t + lx, y0 + dy * t + ly);
+    if (inside) { if (!hit) inside = false; last = t; continue; }
+    if (hit) return last;
+    last = t;
+  }
+  return 1;
+}
+// Lưới vật cản (300 x 175 ô, mỗi ô 4 đơn vị, bit nhỏ trước, base64) dựng từ ảnh bản đồ Giáng Sinh; ảnh được co giãn vừa đúng W x H.
+const OB_B64 = '/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////w/+//////////////8H////////////////////////////////8P////////////////H9////////////////////////////nw////9//////8///88fn/////////////////////+P////8//x8Pf/8ff//////P///Pn5+Pj5fz4f//////////////g/nz//Hw8/fx5//v///8//548fj5+PH5/n8/H///////////+Pn/H48f/g4PPj8+f9//9//P78+fD4+fnxMD4f/v////////////MAAB8/DgYAP35+zP//P8fvjx8ADs8fHwDg8eH///////////9/BgDg8GMAAPDj5wf8//8D+Pz4AADg/PABABwf3P///////////wcAAAAeAAAAfj4cgP//HwDHBwcAAIAHAAAAYADw//////////9/AAAAAAAAAAAeAAD4//8BAAAAAAAAAAAAAAAAAP7//////////w8AAAAAAAAAAAAAAP//HwAAAAAAAAAAAAAAAADg////////////AQAAAAAAAAAAAADg//8AAAAAAAAAAAAAAAAAAP///////////x8AAAAAAAAAAAAAAPz/AwAAAAAAAAAAAAAAAADg////////////AQAAAAAAAAAAAAAA/w8AAAAAAAAAAAAAAAAA/////////////x8AAAAAAAAAAAAAAIAfAAAAAAAAAAAAAAAAAP//////////////AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD4//////////////8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgP//////////////DwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADA/////////////z8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPj/////////////AwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/////////////z8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPD/////////////AwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/////////////z8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPD/////////////AwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/////////////z8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPD/////////////AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACA/////////////w8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPz///////////8PAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADA////////////PwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPj///////////8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/P//////////AwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAID//////////wcAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA4P////////8HAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD8////////DwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIf//////yEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA8P////8PAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD//////wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA8P////8HAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD+////HwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAP7//z8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADg////AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAP7//wMAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACA//8/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMD//wMAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA+P8/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMD//w8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/v//AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPD//x8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACA////AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPj//z8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACA////AwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPj//z8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACA////AwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPj//z8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACA////AwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPj//z8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACA////AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPj//x8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACA////AwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPj//z8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADA////AwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPz//z8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADA////AwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPz//z8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADA////AwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPz//z8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACA////AwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPD//z8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/v//AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMD//wcAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/v9/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAOD//wcAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/v9/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAOD//wMAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/P8fAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAID//wEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA+P8fAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAID//wEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA+P8fAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAOD//wMAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADA//8fAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAP7//wEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADA//8PAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAID//wMAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA+P9/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMD//w8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/P//AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAOD//w8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/v//AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPD//w8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACA////AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPj//z8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACA////AwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPj//z8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACA////AwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPj//z8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADA////AwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPz//w8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACA////AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPD//x8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACA////AwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPj//z8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADA////AwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPz//z8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADA////AwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPz//38AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADA////HwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPz//z8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACA////AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA8Pn//wcAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMD//P8/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/M///wMAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAf/P9/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQOD//wMAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/P8/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAID//wEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA+P8fAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAID//wEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA+P9/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMD//wcAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/P9/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMD//wcAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/v//AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPD//x8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA////AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPj//x8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD4////AwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAwP///z8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD+////AwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/v/////gAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPD/////nx8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACA////////AwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAP////////8BAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD4/////////wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAwP////////8fAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD8/////////wEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgP////////8fAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADA/////3/APwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHjg////B3AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAP7//z8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADA////AwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPj//x8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/v//AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAOD//w8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA////AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPD//z8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADA////BwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAP7//38AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD4////h3EAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADA8P//////DwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAP7///////8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADw////////HwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAP////////8fAAAAAAAAAAAAAAAAAHjgAQAAAAAAAAAAAAAAAID//////////wcA4AMAAAAAAAAAAACEjz8GAAAAAAAAAAAAAAAA/v//////////AQD/AAAAAAAAAAAA4P//ewAAAAAAAAAAAIAPAPj//////////79z/B8AAAAAAAAAAAD+//8HAAAAAAAAAAAA/OP8////////////////AQAAAAAAgA8A/////wcA+AAAAAAAAOD//////////////////x8AAAAAAAD8A/j/////AeAfAAAAAAAA/v//////////////////PwAAAAAA4H+A/////x8A/wMAAAAAAP////////////////////8HAAAAAAD+B/j/////AfB/AAAAfwD4/////////////////////wAAAAAA8P/8//////+H/wcAAPgPwP////////////////////8/AAAAAID/7///////f/j/AADA/wH//////////////////////x8AAAAA/P/////////P/w8AgP8//P//////////////////////9wcAAP7/////////////wQf///////////////////////////////P//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////w8=';
+obInit(Buffer.from(OB_B64, 'base64'), W, H, R);
 // Lướt (dash): đi nhanh DASH_DIST đơn vị trong DASH_STEPS bước mô phỏng (9 bước = 150ms), hồi chiêu đúng 3 giây
 const DASH_DIST = 200, DASH_STEPS = 9, DASH_CD = 3000;
 const NAME_MAX = 12, CHAR_COUNT = 10; // tên tối đa 12 ký tự; số kiểu nhân vật (khớp với client)
@@ -748,8 +820,7 @@ function ktBlast(room, p) {
 function kbStep(q) {
   const D = q.kb.d || KT_KB, N = q.kb.s || KT_KB_STEPS; // mỗi lần đẩy có thể tự khai báo quãng đường (d) và số bước (s); không khai báo thì dùng thông số Khí Thuẫn
   const w = D * (N - q.kb.n) / (N * (N + 1) / 2);
-  q.x = Math.max(R, Math.min(W - R, q.x + q.kb.dx * w));
-  q.y = Math.max(R, Math.min(H - R, q.y + q.kb.dy * w));
+  const m = obMove(q.x, q.y, Math.max(R, Math.min(W - R, q.x + q.kb.dx * w)), Math.max(R, Math.min(H - R, q.y + q.kb.dy * w))); q.x = m[0]; q.y = m[1]; // vật cản chặn lùi
   if (++q.kb.n >= N) q.kb = null;
 }
 function speedMul(p, now) {                       // hệ số tốc độ di chuyển hiện tại (nhân mọi mods.speed còn hiệu lực; không giới hạn trần)
@@ -919,6 +990,7 @@ function bwPush(room, q, b) {
     nx = b.x + dx / d * rr; ny = b.y + dy / d * rr;
   }
   nx = Math.max(R, Math.min(W - R, nx)); ny = Math.max(R, Math.min(H - R, ny));
+  { const m = obMove(q.x, q.y, nx, ny); nx = m[0]; ny = m[1]; } // bị đẩy cũng không vào vật cản
   if (Math.hypot(nx - q.x, ny - q.y) > 24) q.tj = (q.tj | 0) + 1;   // bị đẩy xa (tường mọc đè lên người): client nhảy thẳng, không trượt
   q.x = nx; q.y = ny;
 }
@@ -1089,10 +1161,10 @@ function tpPath(p, m) {
   if (!Number.isFinite(n) || n < 0.01) { dx = p.dx; dy = p.dy; n = Math.hypot(dx, dy) || 1; }
   dx /= n; dy /= n;
   const lx = -dy, ly = dx, f = TP_DIST / 3, lat = [TP_W, -TP_W, 0];
-  return lat.map((w, k) => ({
-    x: Math.max(R, Math.min(W - R, p.x + dx * f * (k + 1) + lx * w)),
-    y: Math.max(R, Math.min(H - R, p.y + dy * f * (k + 1) + ly * w))
-  }));
+  return lat.map((w, k) => { // điểm đến rơi vào vật cản thì lùi về điểm đứng được gần nhất
+    const q = obFree(Math.max(R, Math.min(W - R, p.x + dx * f * (k + 1) + lx * w)), Math.max(R, Math.min(H - R, p.y + dy * f * (k + 1) + ly * w)));
+    return { x: q[0], y: q[1] };
+  });
 }
 function tpHop(room, p) {  // dịch chuyển tới điểm kế tiếp; gửi một hiệu ứng (x1,y1 -> x2,y2) để hai bên cùng thấy đúng lúc
   const t = p.tp, pt = t.pts[t.n++], now = Date.now();
@@ -1210,7 +1282,9 @@ function htClip(x, y, nx, ny) {
   let f = 1;
   const side = (a, b, lo, hi) => { if (b <= lo && b < a) f = Math.min(f, (a - lo) / (a - b)); else if (b >= hi && b > a) f = Math.min(f, (hi - a) / (b - a)); };
   side(x, nx, HT_WALL, W - HT_WALL); side(y, ny, HT_WALL, H - HT_WALL);
-  return Math.max(0, f);
+  f = Math.max(0, f);
+  if (f > 0) f *= obClip(x, y, x + (nx - x) * f, y + (ny - y) * f, 0); // vật cản trên bản đồ: đạn dừng ngay trước vật cản (tính là chạm tường)
+  return f;
 }
 function htCast(room, p) {
   const t = htTarget(room, p);
@@ -1307,7 +1381,8 @@ function tvStop(p) { p.tv = null; removeFx(p, 'tinh_van'); }
 function tvAnchor(t, p) { // điểm ngọn lửa muốn tới: bên cạnh người tung, luôn nằm trong đấu trường
   if (t.side > 0 && p.x > W - TV_SIDE_EDGE) t.side = -1; else if (t.side < 0 && p.x < TV_SIDE_EDGE) t.side = 1;
   const m = HT_WALL + 8;
-  return { x: tvClamp(p.x + t.side * TV_OFF_X, m, W - m), y: tvClamp(p.y + TV_OFF_Y, m, H - m) };
+  const q = obFree(tvClamp(p.x + t.side * TV_OFF_X, m, W - m), tvClamp(p.y + TV_OFF_Y, m, H - m)); // ngọn lửa không nằm trong vật cản
+  return { x: q[0], y: q[1] };
 }
 function tvCast(room, p) {
   if (p.tv) return; // chỉ một hiệu ứng Tinh Vẫn Hỏa mỗi người (game() đã chặn từ trước khi tính hồi chiêu; đây là lớp bảo vệ thứ hai)
@@ -1600,6 +1675,7 @@ function lcTick(room, b, dt) {
   side(x1, nx, lo, W - lo); side(y1, ny, lo, H - lo);
   f = Math.max(0, f);
   if (f < 1) { nx = x1 + (nx - x1) * f; ny = y1 + (ny - y1) * f; }
+  { const g = obClip(x1, y1, nx, ny, LC_CORE); if (g < 1) { nx = x1 + (nx - x1) * g; ny = y1 + (ny - y1) * g; f = g; } } // vật cản: lõi cầu chạm vật cản thì như chạm tường
   const wc = bwCut(room, owner.i, x1, y1, x1, y1, nx, ny); // Khí Tường: cắt đường bay tại mặt tường
   if (wc) { nx = wc.x; ny = wc.y; }
   b.x = nx; b.y = ny; b.age++;
@@ -2008,8 +2084,7 @@ function dummyAct(room, d, now, dt) {
   if (n >= 1) { d.dx = dx / n; d.dy = dy / n; }
   if (n > DUM_STOP) {
     const k = Math.min(DUM_SPEED * dt, n - DUM_STOP);
-    d.x = Math.max(R, Math.min(W - R, d.x + d.dx * k));
-    d.y = Math.max(R, Math.min(H - R, d.y + d.dy * k));
+    const m = obMove(d.x, d.y, Math.max(R, Math.min(W - R, d.x + d.dx * k)), Math.max(R, Math.min(H - R, d.y + d.dy * k))); d.x = m[0]; d.y = m[1];
   }
   if (Math.hypot(t.x - d.x, t.y - d.y) <= DUM_REACH && now >= d.atkAt) {
     d.atkAt = now + DUM_ATK_MS;
@@ -2035,7 +2110,7 @@ function step(room) {
       if (p.kb) kbStep(p);
       else if (!stunLeft(p, now)) {
         const dx = p.home.x - p.x, dy = p.home.y - p.y, d = Math.hypot(dx, dy), k = d > KT_RETURN ? KT_RETURN / d : 1;
-        p.x += dx * k; p.y += dy * k;
+        { const m = obMove(p.x, p.y, p.x + dx * k, p.y + dy * k); p.x = m[0]; p.y = m[1]; }
       }
       return;
     }
@@ -2050,8 +2125,7 @@ function step(room) {
     if (p.tp) { if (--p.tp.wait <= 0) tpHop(room, p); return; } // đang dịch chuyển: bỏ qua đi bộ, mỗi TP_HOP_STEPS bước nhảy một điểm
     if (p.dash) { // đang lướt: đi đúng DASH_DIST chia đều các bước, vẫn bị chặn bởi biên đấu trường
       const k = DASH_DIST / DASH_STEPS;
-      p.x = Math.max(R, Math.min(W - R, p.x + p.dash.dx * k));
-      p.y = Math.max(R, Math.min(H - R, p.y + p.dash.dy * k));
+      { const m = obMove(p.x, p.y, Math.max(R, Math.min(W - R, p.x + p.dash.dx * k)), Math.max(R, Math.min(H - R, p.y + p.dash.dy * k))); p.x = m[0]; p.y = m[1]; } // vật cản chặn lướt
       if (--p.dash.left <= 0) p.dash = null;
       return;
     }
@@ -2059,8 +2133,7 @@ function step(room) {
     if (!(p.mx || p.my)) return;
     { const mn = Math.hypot(p.mx, p.my); if (mn > 1e-6) p.lm = { x: p.mx / mn, y: p.my / mn }; } // hướng đi gần nhất (Càn Khôn Phản Chấn): chỉ cập nhật khi thật sự đi; đứng yên thì giữ nguyên
     const sp = SPEED * speedMul(p, now) * dt;   // tốc độ hiện tại x các hệ số (Phượng Dực Thiển +40%)
-    p.x = Math.max(R, Math.min(W - R, p.x + p.mx * sp));
-    p.y = Math.max(R, Math.min(H - R, p.y + p.my * sp));
+    { const m = obMove(p.x, p.y, Math.max(R, Math.min(W - R, p.x + p.mx * sp)), Math.max(R, Math.min(H - R, p.y + p.my * sp))); p.x = m[0]; p.y = m[1]; } // vật cản chặn đường đi
   });
   ckStep(room);                                    // Càn Khôn Phản Chấn: vòm bám theo chủ + hết giờ (sau mọi di chuyển, TRƯỚC đạn)
   bwStep(room);                                    // Nguyên Thủy Khí Tường: va chạm (sau mọi di chuyển) + hết giờ + hồi máu, TRƯỚC đạn / kiếm / vùng
@@ -2315,7 +2388,7 @@ const LOBBY_MSG = new Set(['create', 'quick', 'join', 'pve', 'rooms', 'ready', '
 wss.on('connection', (ws, req) => {
   ws.ip = clientIp(req); ws.user = null;
   ws.on('error', () => {}); // gói tin quá lớn / kết nối hỏng: ws tự đóng kết nối, không để lỗi làm sập server
-  send(ws, { t: 'hello', W, H, R, SPEED, MAXHP, CD, CHEST, CHEST_RANGE, SK, DASH_DIST, DASH_MS: DASH_STEPS * STEP, DASH_CD, THUNDER_R, THUNDER_RANGE, THUNDER_DELAY, THUNDER_MS, QI_MS, KA_SPIN, KA_MAX, KA_LIFE, KA_LEN, KA_HALFW, KK_SPEED, KK_WINDUP_MS: KK_WINDUP_STEPS * STEP, HT_SPEED, HT_TRAIL, HT_WALL, TT_SPEED, TT_TRAIL, TT_TRAP_MS, TV_SPEED, TV_TRAIL, TV_MS, HL_SPEED, LN_SPEED, LN_RANGE, LN_R, LN_ANIM_MS, LC_V1, LC_V2, LC_CORE, LC_R0, LC_R1, LC_FAST_MS: LC_FAST_STEPS * STEP, LC_WIN_MS: LC_WIN_STEPS * STEP, LC_EXP_MS: LC_EXP_STEPS * STEP, LC_LINGER, SE_DMG, SE_STUN_MS, SE_LINGER, PD_MS, TH_MS, TH_CAST_MS, TH_STACK_MAX, TH_STACK_MS, PD_TRAIL_MS, PD_EXP_R, PD_TRAIL_R, TT_HALFW, TT_TAIL, KT_R, BW_R, BW_MS, BW_HP, CK_R, CK_MS, DUM_RANGE, CT_CAST_MS, CT_SPEED, CT_R, CT_ANIM_MS, CT_FIRE_MS, CT_SEED_SPEED, FX: FX_PUBLIC });
+  send(ws, { t: 'hello', W, H, R, OBM: OB_B64, SPEED, MAXHP, CD, CHEST, CHEST_RANGE, SK, DASH_DIST, DASH_MS: DASH_STEPS * STEP, DASH_CD, THUNDER_R, THUNDER_RANGE, THUNDER_DELAY, THUNDER_MS, QI_MS, KA_SPIN, KA_MAX, KA_LIFE, KA_LEN, KA_HALFW, KK_SPEED, KK_WINDUP_MS: KK_WINDUP_STEPS * STEP, HT_SPEED, HT_TRAIL, HT_WALL, TT_SPEED, TT_TRAIL, TT_TRAP_MS, TV_SPEED, TV_TRAIL, TV_MS, HL_SPEED, LN_SPEED, LN_RANGE, LN_R, LN_ANIM_MS, LC_V1, LC_V2, LC_CORE, LC_R0, LC_R1, LC_FAST_MS: LC_FAST_STEPS * STEP, LC_WIN_MS: LC_WIN_STEPS * STEP, LC_EXP_MS: LC_EXP_STEPS * STEP, LC_LINGER, SE_DMG, SE_STUN_MS, SE_LINGER, PD_MS, TH_MS, TH_CAST_MS, TH_STACK_MAX, TH_STACK_MS, PD_TRAIL_MS, PD_EXP_R, PD_TRAIL_R, TT_HALFW, TT_TAIL, KT_R, BW_R, BW_MS, BW_HP, CK_R, CK_MS, DUM_RANGE, CT_CAST_MS, CT_SPEED, CT_R, CT_ANIM_MS, CT_FIRE_MS, CT_SEED_SPEED, FX: FX_PUBLIC });
   ws.on('message', raw => {
     let m; try { m = JSON.parse(raw); } catch { return; }
     if (!m || typeof m !== 'object') return;
