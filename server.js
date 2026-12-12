@@ -83,6 +83,34 @@ function obClip(x0, y0, x1, y1, lead) {
 // Lưới vật cản (300 x 175 ô, mỗi ô 4 đơn vị, bit nhỏ trước, base64) dựng từ ảnh bản đồ Giáng Sinh; ảnh được co giãn vừa đúng W x H.
 const OB_B64 = '/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////w/+//////////////8H////////////////////////////////8P////////////////H9////////////////////////////nw////9//////8///88fn/////////////////////+P////8//x8Pf/8ff//////P///Pn5+Pj5fz4f//////////////g/nz//Hw8/fx5//v///8//548fj5+PH5/n8/H///////////+Pn/H48f/g4PPj8+f9//9//P78+fD4+fnxMD4f/v////////////MAAB8/DgYAP35+zP//P8fvjx8ADs8fHwDg8eH///////////9/BgDg8GMAAPDj5wf8//8D+Pz4AADg/PABABwf3P///////////wcAAAAeAAAAfj4cgP//HwDHBwcAAIAHAAAAYADw//////////9/AAAAAAAAAAAeAAD4//8BAAAAAAAAAAAAAAAAAP7//////////w8AAAAAAAAAAAAAAP//HwAAAAAAAAAAAAAAAADg////////////AQAAAAAAAAAAAADg//8AAAAAAAAAAAAAAAAAAP///////////x8AAAAAAAAAAAAAAPz/AwAAAAAAAAAAAAAAAADg////////////AQAAAAAAAAAAAAAA/w8AAAAAAAAAAAAAAAAA/////////////x8AAAAAAAAAAAAAAIAfAAAAAAAAAAAAAAAAAP//////////////AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD4//////////////8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgP//////////////DwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADA/////////////z8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPj/////////////AwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/////////////z8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPD/////////////AwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/////////////z8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPD/////////////AwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/////////////z8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPD/////////////AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACA/////////////w8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPz///////////8PAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADA////////////PwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPj///////////8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/P//////////AwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAID//////////wcAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA4P////////8HAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD8////////DwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIf//////yEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA8P////8PAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD//////wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA8P////8HAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD+////HwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAP7//z8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADg////AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAP7//wMAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACA//8/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMD//wMAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA+P8/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMD//w8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/v//AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPD//x8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACA////AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPj//z8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACA////AwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPj//z8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACA////AwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPj//z8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACA////AwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPj//z8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACA////AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPj//x8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACA////AwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPj//z8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADA////AwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPz//z8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADA////AwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPz//z8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADA////AwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPz//z8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACA////AwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPD//z8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/v//AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMD//wcAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/v9/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAOD//wcAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/v9/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAOD//wMAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/P8fAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAID//wEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA+P8fAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAID//wEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA+P8fAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAOD//wMAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADA//8fAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAP7//wEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADA//8PAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAID//wMAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA+P9/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMD//w8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/P//AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAOD//w8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/v//AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPD//w8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACA////AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPj//z8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACA////AwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPj//z8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACA////AwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPj//z8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADA////AwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPz//w8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACA////AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPD//x8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACA////AwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPj//z8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADA////AwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPz//z8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADA////AwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPz//38AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADA////HwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPz//z8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACA////AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA8Pn//wcAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMD//P8/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/M///wMAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAf/P9/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQOD//wMAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/P8/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAID//wEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA+P8fAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAID//wEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA+P9/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMD//wcAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/P9/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMD//wcAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/v//AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPD//x8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA////AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPj//x8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD4////AwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAwP///z8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD+////AwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/v/////gAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPD/////nx8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACA////////AwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAP////////8BAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD4/////////wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAwP////////8fAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD8/////////wEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgP////////8fAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADA/////3/APwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHjg////B3AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAP7//z8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADA////AwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPj//x8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/v//AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAOD//w8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA////AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPD//z8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADA////BwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAP7//38AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD4////h3EAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADA8P//////DwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAP7///////8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADw////////HwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAP////////8fAAAAAAAAAAAAAAAAAHjgAQAAAAAAAAAAAAAAAID//////////wcA4AMAAAAAAAAAAACEjz8GAAAAAAAAAAAAAAAA/v//////////AQD/AAAAAAAAAAAA4P//ewAAAAAAAAAAAIAPAPj//////////79z/B8AAAAAAAAAAAD+//8HAAAAAAAAAAAA/OP8////////////////AQAAAAAAgA8A/////wcA+AAAAAAAAOD//////////////////x8AAAAAAAD8A/j/////AeAfAAAAAAAA/v//////////////////PwAAAAAA4H+A/////x8A/wMAAAAAAP////////////////////8HAAAAAAD+B/j/////AfB/AAAAfwD4/////////////////////wAAAAAA8P/8//////+H/wcAAPgPwP////////////////////8/AAAAAID/7///////f/j/AADA/wH//////////////////////x8AAAAA/P/////////P/w8AgP8//P//////////////////////9wcAAP7/////////////wQf///////////////////////////////P//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////w8=';
 obInit(Buffer.from(OB_B64, 'base64'), W, H, R);
+// ---- Lưới vật cản theo phòng ----
+// Lưới OB/OBP/OBW/OBH ở trên là biến chung; mỗi phòng có thể dùng lưới riêng (phòng không khai báo grid = lưới đấu trường như cũ).
+// useGrid() được gọi ở đầu step() và game(): chỉ chạy đồng bộ trong một luồng, và mọi lời gọi ob* đều nằm trong hai hàm này (không có timer / async nào gọi ob*).
+// Nếu sau này thêm mã gọi ob* ngoài step()/game() thì phải gọi useGrid(room.grid || ARENA_GRID) trước.
+const getGrid = () => ({ OB, OBP, OBW, OBH });
+const useGrid = g => { OB = g.OB; OBP = g.OBP; OBW = g.OBW; OBH = g.OBH; };
+const ARENA_GRID = getGrid();
+// ---- Sảnh (lobby riêng của từng người chơi) ----
+// Bản đồ sảnh nằm gọn trong thế giới W x H. in = sàn đi được [x, y, w, h]; so = vật cản [x, y, w, h, loại] (p cột, l đèn đá, t chậu cảnh); ngoài sàn là tường.
+// Khu y 112..200 phía trên để trống cho các công trình (tính năng) thêm sau. Client vẽ sảnh từ chính danh sách này và nhận lưới vật cản dựng từ nó.
+const LOBBY = {
+  in: [100, 112, 1000, 480],
+  so: [[236, 188, 48, 48, 'p'], [916, 188, 48, 48, 'p'], [236, 468, 48, 48, 'p'], [916, 468, 48, 48, 'p'],
+       [112, 124, 56, 40, 't'], [1032, 124, 56, 40, 't'], [112, 540, 56, 40, 't'], [1032, 540, 56, 40, 't'],
+       [472, 340, 28, 28, 'l'], [700, 340, 28, 28, 'l']],
+  spawn: { x: 600, y: 472 }, dummy: { x: 900, y: 352 }, chest: { x: 300, y: 352 },
+};
+(function () {
+  const cw = Math.ceil(W / OB_CELL), ch = Math.ceil(H / OB_CELL), bytes = Buffer.alloc(Math.ceil(cw * ch / 8)), [ix, iy, iw, ih] = LOBBY.in;
+  for (let cy = 0; cy < ch; cy++) for (let cx = 0; cx < cw; cx++) {
+    const x = cx * OB_CELL + OB_CELL / 2, y = cy * OB_CELL + OB_CELL / 2;
+    const solid = x < ix || x >= ix + iw || y < iy || y >= iy + ih || LOBBY.so.some(([sx, sy, sw, sh]) => x >= sx && x < sx + sw && y >= sy && y < sy + sh);
+    if (solid) { const i = cy * cw + cx; bytes[i >> 3] |= 1 << (i & 7); }
+  }
+  obInit(bytes, W, H, R); LOBBY.grid = getGrid(); // dựng OBP cho lưới sảnh bằng chính obInit
+  LOBBY.msg = { OBM: bytes.toString('base64'), in: LOBBY.in, so: LOBBY.so };
+  useGrid(ARENA_GRID);
+})();
 // Lướt (dash): đi nhanh DASH_DIST đơn vị trong DASH_STEPS bước mô phỏng (9 bước = 150ms), hồi chiêu đúng 3 giây
 const DASH_DIST = 200, DASH_STEPS = 9, DASH_CD = 3000;
 const NAME_MAX = 12, CHAR_COUNT = 10; // tên tối đa 12 ký tự; số kiểu nhân vật (khớp với client)
@@ -588,19 +616,20 @@ function join(ws, room, prof) {
   } else send(ws, { t: 'wait', code: room.code });
 }
 // Phòng tập: 1 người chơi + 1 hình nộm. Hình nộm nằm ở ô người chơi thứ 2 để dùng lại toàn bộ hệ thống chiến đấu.
-function joinPve(ws, prof) {
+function joinPve(ws, prof, lay) { // lay (tùy chọn) = bố cục sảnh: lưới vật cản, chỗ sinh, hình nộm, rương riêng; không có = phòng tập như cũ
   const room = mkRoom(false);
-  room.chest = PVE_CHEST; room.sc = null; // Phòng tập: không tính điểm
+  room.chest = lay ? lay.chest : PVE_CHEST; room.sc = null; // Phòng tập: không tính điểm
+  if (lay) room.grid = lay.grid;
   const mk = (i, sock, home, pr) => ({ ws: sock, i, home, x: 0, y: 0, hp: MAXHP, dx: i ? -1 : 1, dy: 0, mx: 0, my: 0,
     frozen: 0, dead: 0, sk: [...DEFAULT_SK], cdAt: {}, atkAt: 0, next: null, ack: 0, age: 0, inAt: Date.now(),
     name: pr.name, ch: pr.ch, dash: null, dashAt: 0, dashId: 0, swords: [] });
-  const p = mk(0, ws, PVE_SPAWN, prof);
-  const dummy = mk(1, { readyState: 0 }, PVE_DUMMY, { name: '', ch: 0 }); // không có kết nối: không gửi lệnh, không tấn công
+  const p = mk(0, ws, lay ? lay.spawn : PVE_SPAWN, prof);
+  const dummy = mk(1, { readyState: 0 }, lay ? lay.dummy : PVE_DUMMY, { name: '', ch: 0 }); // không có kết nối: không gửi lệnh, không tấn công
   dummy.dummy = true;
   [p, dummy].forEach(spawn);
   room.players.push(p, dummy);
   ws.room = room; ws.p = p;
-  send(ws, { t: 'init', me: 0, code: room.code, pve: true, chest: room.chest, pl: roster(room) });
+  send(ws, { t: 'init', me: 0, code: room.code, pve: true, chest: room.chest, pl: roster(room), ...(lay ? { lob: lay.msg } : {}) });
 }
 function leave(ws, mode) {   // mode 'drop' = mất kết nối (Ranked: được chờ nối lại), mặc định = chủ động thoát
   const r = ws.room;
@@ -2094,6 +2123,7 @@ function dummyAct(room, d, now, dt) {
 
 // Một bước mô phỏng với thời gian cố định. Chỉ server quyết định vị trí thật.
 function step(room) {
+  useGrid(room.grid || ARENA_GRID);
   const now = Date.now(), dt = STEP / 1000;
   room.simT += STEP;
   if (room.rk) rkStep(room);
@@ -2312,6 +2342,7 @@ function setAim(p, m) {
 function game(ws, m) {
   const p = ws.p, room = ws.room, now = Date.now();
   if (!room || room.players.length < 2) return;
+  useGrid(room.grid || ARENA_GRID);
   const rk = room.rk;
   if (rk && (!rkLive(rk) || p.off)) return;                 // Ranked: chưa bắt đầu / đã xong thì không nhận lệnh chơi
   if (rk && rk.phase === 'between' && m.t !== 'in') return; // giờ nghỉ giữa vòng: chỉ nhận lệnh di chuyển (server cũng giữ đứng yên)
@@ -2384,7 +2415,7 @@ function game(ws, m) {
   }
 }
 
-const LOBBY_MSG = new Set(['create', 'quick', 'join', 'pve', 'rooms', 'ready', 'lb']); // các lệnh vào phòng: bắt buộc phải đăng nhập
+const LOBBY_MSG = new Set(['create', 'quick', 'join', 'pve', 'lobby', 'rooms', 'ready', 'lb']); // các lệnh vào phòng: bắt buộc phải đăng nhập
 wss.on('connection', (ws, req) => {
   ws.ip = clientIp(req); ws.user = null;
   ws.on('error', () => {}); // gói tin quá lớn / kết nối hỏng: ws tự đóng kết nối, không để lỗi làm sập server
@@ -2397,7 +2428,7 @@ wss.on('connection', (ws, req) => {
     // Chưa đăng nhập thì không vào được phòng / không chơi được gì
     if (!ws.user) { if (LOBBY_MSG.has(m.t)) send(ws, { t: 'authreq' }); return; }
     // đang đánh Ranked (đã bắt đầu): không được vào phòng khác; chỉ 'exit' (đầu hàng) mới rời được
-    if (ws.room && ws.room.rk && rkLive(ws.room.rk) && ['create', 'pve', 'quick', 'join'].includes(m.t)) return send(ws, { t: 'err', m: 'Bạn đang trong trận xếp hạng.' });
+    if (ws.room && ws.room.rk && rkLive(ws.room.rk) && ['create', 'pve', 'lobby', 'quick', 'join'].includes(m.t)) return send(ws, { t: 'err', m: 'Bạn đang trong trận xếp hạng.' });
     if (m.t === 'create') { leave(ws); const ranked = m.mode === 'ranked'; join(ws, mkRoom(ranked || m.pub === true, ranked), profile(m, ws)); } // Ranked luôn công khai; trận thường: công khai nếu client yêu cầu (client cũ không gửi = riêng tư như trước)
     else if (m.t === 'rooms') { const n = Date.now(); if (n - (ws.rlAt || 0) < 400) return; ws.rlAt = n; watchers.add(ws); send(ws, { t: 'rooms', l: roomList() }); }
     else if (m.t === 'roomsoff') watchers.delete(ws);
@@ -2405,6 +2436,7 @@ wss.on('connection', (ws, req) => {
     else if (m.t === 'lb') { const n = Date.now(); if (n - (ws.lbAt || 0) < 1500) return; ws.lbAt = n; lbWatch.add(ws); lbSend(ws); }
     else if (m.t === 'lboff') lbWatch.delete(ws);
     else if (m.t === 'pve') { leave(ws); joinPve(ws, profile(m, ws)); }
+    else if (m.t === 'lobby') { leave(ws); joinPve(ws, profile(m, ws), LOBBY); } // sảnh riêng: cùng hệ thống phòng tập, bản đồ + lưới vật cản riêng
     else if (m.t === 'exit') leave(ws);
     else if (m.t === 'quick') {
       leave(ws);
