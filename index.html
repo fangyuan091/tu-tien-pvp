@@ -302,7 +302,7 @@ function connect() {
 const send = o => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); };
 
 let pve = false, chestPos = null;
-let lobW = null, arenaObm = null; // lobW: dữ liệu sảnh riêng (null = đang ở phòng thường / phòng tập); arenaObm: lưới vật cản đấu trường từ 'hello' (để khôi phục khi ra khỏi sảnh)
+let lobW = null, arenaObm = null, arenaWH = null; // lobW: dữ liệu sảnh riêng (null = đang ở phòng thường / phòng tập); arenaObm: lưới vật cản đấu trường từ 'hello' (để khôi phục khi ra khỏi sảnh)
 const LOB_INTERACT = false; // Stage 3/4 sẽ bật: nút Mở rương / Hình nộm trong sảnh
 let authUser = null, wasDown = false; // tên tài khoản đang đăng nhập (null = chưa đăng nhập)
 function endMatch(msg) {
@@ -313,7 +313,7 @@ function endMatch(msg) {
 }
 
 function on(m) {
-  if (m.t === 'hello') { G = m; if (G.OBM) { arenaObm = Uint8Array.from(atob(G.OBM), c => c.charCodeAt(0)); obInit(arenaObm, G.W, G.H, G.R); } if (rkTok && !authUser) send({ t: 'resume', u: rkTok.u, rt: rkTok.t }); $('lmsg').textContent = ''; if ($('auth').classList.contains('on')) $('amsg').textContent = wasDown ? 'Đã kết nối lại. Hãy đăng nhập lại.' : ''; wasDown = false; }
+  if (m.t === 'hello') { G = m; if (G.OBM) { arenaObm = Uint8Array.from(atob(G.OBM), c => c.charCodeAt(0)); obInit(arenaObm, G.W, G.H, G.R); } arenaWH = [G.W, G.H]; if (rkTok && !authUser) send({ t: 'resume', u: rkTok.u, rt: rkTok.t }); $('lmsg').textContent = ''; if ($('auth').classList.contains('on')) $('amsg').textContent = wasDown ? 'Đã kết nối lại. Hãy đăng nhập lại.' : ''; wasDown = false; }
   else if (m.t === 'authok') { rkTok = { u: m.u, t: m.rt }; try { sessionStorage.setItem('pvpRt', JSON.stringify(rkTok)); } catch {} setPr(m.pr); onAuthOk(m.u); }
   else if (m.t === 'resumefail') { rkTokClear(); if (reconn) { reconn = false; endMatch(''); showAuth('Không thể quay lại trận. Hãy đăng nhập lại.'); } }
   else if (m.t === 'autherr') { authBusy = false; $('amsg').textContent = m.m; }
@@ -333,6 +333,7 @@ function on(m) {
     resetSync(); releaseAll(); aim.x = me ? -1 : 1; aim.y = 0; fxClear();
     // hàng hiệu ứng trạng thái: phòng tập có nút Thoát ở trên nên dời xuống dưới nút
     lobW = m.lob || null; // sảnh riêng dùng lưới vật cản riêng; mọi phòng khác dùng lại lưới đấu trường
+    [G.W, G.H] = lobW ? [lobW.W, lobW.H] : arenaWH; // kích thước thế giới theo phòng (dự đoán di chuyển + camera)
     if (lobW) obInit(Uint8Array.from(atob(lobW.OBM), c => c.charCodeAt(0)), G.W, G.H, G.R); else if (arenaObm) obInit(arenaObm, G.W, G.H, G.R);
     pve = !!m.pve; rkMode = !!m.rk; reconn = false; rkReset(); fxRow.style.top = (pve || rkMode) ? '76px' : '40px'; chestPos = m.chest || G.CHEST; ground = lobW ? mkLobbyGround(lobW) : mkGround(chestPos); windFx.clear(); slashFx.clear(); tpFx.clear(); kaView.clear(); kaGhost = []; kkView.clear(); kkGhost = []; htSeen.clear(); htDraw = []; tvReset(); hlReset(); lnReset(); lcReset(); seReset(); pdReset(); thReset(); ttReset(); ctReset(); ktReset(); bwReset(); ckReset(); camCur = camSm = null; camTj = 0; hitFx = []; boomDone.clear(); shake.amp = 0;
     closeOverlays(true); $('chest').classList.remove('on'); $('menu').classList.remove('on'); $('lobby').classList.remove('on'); $('ui').classList.add('on'); $('bLeaveWait').style.display = 'none';
@@ -671,51 +672,53 @@ function mkGround(chest) {
 }
 // ---- Nền sảnh: vẽ bằng code (gạch sàn, tường gạch, cột, đèn đá, chậu cảnh, thái cực). Dữ liệu bố cục do server gửi (lob.in sàn, lob.so vật cản) nên hình vẽ luôn khớp vùng va chạm. ----
 function mkLobbyGround(lob) {
-  const c = document.createElement('canvas'); c.width = PW * 4; c.height = PH * 4; const g = c.getContext('2d'); g.imageSmoothingEnabled = false; // 1 điểm ảnh canvas = 1 đơn vị thế giới; mọi khối vẽ theo bội số của 4 (1 pixel game)
+  // nền vẽ ở độ phân giải pixel game (1 pixel = 4 đơn vị) rồi phóng to: nhẹ bộ nhớ trên điện thoại
+  const c = document.createElement('canvas'); c.width = lob.W / 4; c.height = lob.H / 4; const g = c.getContext('2d'); g.scale(.25, .25);
   const fr = (x, y, w, h, col) => { g.fillStyle = col; g.fillRect(x, y, w, h); };
   const hs = (a, b) => { let h = (Math.imul(a, 374761393) + Math.imul(b, 668265263)) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
-  const disc = (cx, cy, r, col) => { g.fillStyle = col; for (let y = Math.floor((cy - r) / 4) * 4; y < cy + r; y += 4) for (let x = Math.floor((cx - r) / 4) * 4; x < cx + r; x += 4) if ((x + 2 - cx) ** 2 + (y + 2 - cy) ** 2 <= r * r) g.fillRect(x, y, 4, 4); };
-  const [ix, iy, iw, ih] = lob.in;
-  fr(0, 0, c.width, c.height, '#14100d');
-  // khung tường gạch quanh sàn
-  const wx = ix - 24, wy = iy - 48, ww = iw + 48, wh = ih + 72;
-  g.save(); g.beginPath(); g.rect(wx, wy, ww, wh); g.clip();
-  fr(wx, wy, ww, wh, '#3a2c20');
-  for (let r = 0, y = wy; y < wy + wh; r++, y += 16) for (let x = wx - (r & 1) * 24; x < wx + ww; x += 48) { const v = hs(x, y); fr(x, y, 44, 12, v < .33 ? '#5c4838' : v < .66 ? '#664f3d' : '#6f5743'); }
-  g.restore();
-  fr(wx, wy, ww, 8, '#b8946a'); fr(wx, wy, 8, wh, '#b8946a'); fr(wx + ww - 8, wy, 8, wh, '#b8946a'); fr(wx, wy + wh - 8, ww, 8, '#b8946a'); fr(wx, iy + ih, ww, 8, '#b8946a');
-  // sàn gạch đá
-  for (let y = iy; y < iy + ih; y += 40) for (let x = ix; x < ix + iw; x += 40) {
-    const tx = (x - ix) / 40, ty = (y - iy) / 40, a = (tx + ty) & 1;
-    fr(x, y, 40, 40, a ? '#8b816d' : '#837a67');
-    fr(x, y, 40, 4, a ? '#9a9079' : '#928873'); fr(x, y, 4, 40, a ? '#9a9079' : '#928873');
-    fr(x, y + 36, 40, 4, '#6b6352'); fr(x + 36, y, 4, 40, '#6b6352');
-    for (let k = 0; k < 3; k++) fr(x + 8 + Math.floor(hs(tx * 7 + k, ty * 13) * 7) * 4, y + 8 + Math.floor(hs(tx * 5, ty * 11 + k) * 7) * 4, 4, 4, hs(tx + k, ty * 3) > .5 ? '#7a715f' : '#9b917b');
-  }
-  fr(ix, iy - 8, iw, 8, '#4a3828'); fr(ix, iy, iw, 12, 'rgba(0,0,0,.28)'); fr(ix, iy, 12, ih, 'rgba(0,0,0,.2)'); // chân tường + bóng đổ lên sàn
-  // thái cực giữa sảnh (chỉ để trang trí, không cản đường)
-  const ex = ix + iw / 2, ey = iy + ih / 2 + 0;
-  disc(ex, ey, 84, '#4a3a28'); disc(ex, ey, 80, '#c9a24a'); disc(ex, ey, 76, '#3a2c20');
-  for (let y = ey - 72; y < ey + 72; y += 4) for (let x = ex - 72; x < ex + 72; x += 4) {
-    const dx = (x + 2 - ex) / 72, dy = (y + 2 - ey) / 72; if (dx * dx + dy * dy > 1) continue;
-    let col = dx < 0 ? '#e8e0cc' : '#2a2a3a';
-    if (dx * dx + (dy + .5) ** 2 < .25) col = '#e8e0cc'; else if (dx * dx + (dy - .5) ** 2 < .25) col = '#2a2a3a';
-    if (dx * dx + (dy + .5) ** 2 < .02) col = '#2a2a3a'; else if (dx * dx + (dy - .5) ** 2 < .02) col = '#e8e0cc';
-    fr(x, y, 4, 4, col);
-  }
-  // vật cản: cột đỏ, đèn đá, chậu cảnh (hình vẽ đúng bằng vùng va chạm)
-  lob.so.forEach(([x, y, w, h, k]) => {
-    fr(x + 6, y + 8, w, h, 'rgba(0,0,0,.3)');
-    if (k === 'p') { fr(x, y, w, h, '#5a4a3a'); fr(x + 4, y + 4, w - 8, h - 8, '#9c8664'); fr(x + 8, y + 8, w - 16, h - 16, '#b39b74'); fr(x + 16, y + 16, w - 32, h - 32, '#8e2d22'); fr(x + 16, y + 16, w - 32, 4, '#b8463a'); }
-    else if (k === 'l') { disc(x + w / 2, y + h / 2, 30, 'rgba(255,200,90,.16)'); fr(x, y, w, h, '#4e4a43'); fr(x + 4, y + 4, w - 8, h - 8, '#77716a'); fr(x + 8, y + 8, w - 16, h - 16, '#ffd36a'); fr(x + 12, y + 12, w - 24, h - 24, '#fff1b0'); }
-    else {
-      fr(x + 4, y + h - 16, w - 8, 16, '#6a3f24'); fr(x + 4, y + h - 16, w - 8, 4, '#8a5632');
-      for (let by = y; by < y + h - 12; by += 4) for (let bx = x; bx < x + w; bx += 4) {
-        const ux = (bx + 2 - (x + w / 2)) / (w / 2), uy = (by + 2 - (y + (h - 12) / 2)) / ((h - 12) / 2);
-        if (ux * ux + uy * uy > 1) continue;
-        const v = hs(bx, by); fr(bx, by, 4, 4, v > .9 ? '#f4a6c4' : v > .55 ? '#3f9448' : v > .2 ? '#2f7a3a' : '#58b35a');
+  const oval = (x, y, w, h, col) => { g.fillStyle = col; for (let py = y; py < y + h; py += 4) for (let px = x; px < x + w; px += 4) if (((px + 2 - x - w / 2) / (w / 2)) ** 2 + ((py + 2 - y - h / 2) / (h / 2)) ** 2 <= 1) g.fillRect(px, py, 4, 4); };
+  const tiles = (x, y, w, h, s, cols, gap) => { fr(x, y, w, h, gap); for (let j = 0; j < h; j += s) for (let i = 0; i < w; i += s) fr(x + i, y + j, Math.min(s - 4, w - i), Math.min(s - 4, h - j), cols[(hs(x + i, y + j) * cols.length) | 0]); };
+  fr(0, 0, lob.W, lob.H, '#4f7a46'); // cỏ
+  for (let i = 0; i < 5200; i++) fr(((hs(i, 1) * lob.W) | 0) & ~3, ((hs(i, 2) * lob.H) | 0) & ~3, 4, i % 3 ? 4 : 8, i % 2 ? '#5d8c50' : '#44693d');
+  const STONE = ['#a89f88', '#9d947e', '#b1a890'];
+  lob.fl.forEach(([x, y, w, h, k]) => {
+    if (k === 'road') { fr(x - 8, y, w + 16, h, '#6b6352'); tiles(x, y, w, h, 40, STONE, '#756c59'); }
+    else if (k === 'pave') tiles(x, y, w, h, 48, ['#8f8a7a', '#868171', '#979282'], '#6d695c');
+    else if (k === 'sand') { fr(x, y, w, h, '#b99d68'); for (let i = 0; i < 260; i++) fr(x + (((hs(i, 3) * w) | 0) & ~3), y + (((hs(i, 4) * h) | 0) & ~3), 4, 4, i % 2 ? '#c9ae78' : '#a58b5a'); oval(x + 220, y + 116, 240, 240, '#a58b5a'); oval(x + 232, y + 128, 216, 216, '#c2a671'); }
+    else if (k === 'plaza') { oval(x, y, w, h, '#5f5444'); oval(x + 12, y + 12, w - 24, h - 24, '#c9a24a'); oval(x + 24, y + 24, w - 48, h - 48, '#a89f88'); oval(x + 96, y + 96, w - 192, h - 192, '#8b826d'); oval(x + 108, y + 108, w - 216, h - 216, '#b1a890'); }
+    else if (k === 'yy') {
+      oval(x - 24, y - 24, w + 48, h + 48, '#4a3a28'); oval(x - 16, y - 16, w + 32, h + 32, '#c9a24a');
+      for (let py = y; py < y + h; py += 4) for (let px = x; px < x + w; px += 4) {
+        const dx = (px + 2 - x - w / 2) / (w / 2), dy = (py + 2 - y - h / 2) / (h / 2); if (dx * dx + dy * dy > 1) continue;
+        const up = dx * dx + (dy + .5) ** 2, dn = dx * dx + (dy - .5) ** 2;
+        let light = dx < 0; if (up < .25) light = true; else if (dn < .25) light = false; if (up < .025) light = false; else if (dn < .025) light = true;
+        fr(px, py, 4, 4, light ? '#eee6d0' : '#2a2a3a');
       }
-    }
+    } else if (k === 'flower') { fr(x, y, w, h, '#6a4a2c'); fr(x + 4, y + 4, w - 8, h - 8, '#3f6b37'); for (let j = 12; j < h - 8; j += 16) for (let i = 12; i < w - 8; i += 16) fr(x + i, y + j, 8, 8, ['#f4a6c4', '#ffd36a', '#e8e0cc', '#c46ad0'][(hs(x + i, y + j) * 4) | 0]); }
+    else { oval(x, y, w, h, '#3b3555'); oval(x + 12, y + 8, w - 24, h - 16, '#4fd0d8'); oval(x + 32, y + 24, w - 64, h - 48, '#3b3555'); oval(x + 60, y + 44, w - 120, h - 88, '#b8f6ff'); }
+  });
+  // mái ngói: sọc dọc, nóc và diềm vàng
+  const roof = (x, y, w, h, a, b) => { fr(x, y, w, h, a); for (let i = 12; i < w; i += 24) fr(x + i, y, 8, h, b); fr(x, y, w, 12, '#d8b45a'); fr(x, y + h - 12, w, 12, b); fr(x, y + h - 8, 16, 8, '#d8b45a'); fr(x + w - 16, y + h - 8, 16, 8, '#d8b45a'); };
+  [...lob.so].sort((a, b) => a[1] + a[3] - b[1] - b[3]).forEach(([x, y, w, h, k, v = 0]) => {
+    if (k !== 'b' && k !== 'w') (k === 't' || k === 'r' ? oval : fr)(x + 8, y + 12, w, h, 'rgba(0,0,0,.25)');
+    if (k === 'b') { tiles(x, y, w, h, 40, ['#6a5542', '#745e49', '#5f4c3b'], '#3a2c20'); fr(x, y, w, 8, '#b8946a'); }
+    else if (k === 'H') {
+      roof(x, y, w, 144, '#2f7d6d', '#1f5a50'); roof(x, y + 120, w, 100, '#37907c', '#24685b');
+      fr(x, y + 220, w, h - 220, '#c8b58c'); for (let i = 24; i < w; i += 88) fr(x + i, y + 220, 24, h - 236, '#8e2d22');
+      fr(x + w / 2 - 56, y + 232, 112, h - 232, '#3a2418'); fr(x + w / 2 - 4, y + 232, 8, h - 232, '#d8b45a'); fr(x + w / 2 - 72, y + 196, 144, 40, '#3a2418'); fr(x + w / 2 - 60, y + 208, 120, 16, '#d8b45a'); fr(x, y + h - 16, w, 16, '#8b826d');
+    } else if (k === 'h') {
+      const [a, b] = [['#9a4a38', '#743528'], ['#46638a', '#324a6a'], ['#6a5a7e', '#4e4160']][v];
+      roof(x, y, w, h - 68, a, b); fr(x, y + h - 68, w, 68, '#d9c9a0'); fr(x, y + h - 68, w, 8, '#6a3f24'); fr(x + w / 2 - 24, y + h - 52, 48, 52, '#5a3420'); fr(x + 28, y + h - 44, 36, 24, '#4a3828'); fr(x + w - 64, y + h - 44, 36, 24, '#4a3828'); fr(x, y + h - 8, w, 8, '#8b826d');
+    } else if (k === 's') {
+      const a = ['#b8463a', '#3f8a5a', '#c78a2c'][v];
+      fr(x, y, w, h, '#7a5232'); for (let i = 0; i < w; i += 40) fr(x + i, y, 40, 60, i % 80 ? '#e8dcc0' : a);
+      fr(x, y + 60, w, 8, '#4a3020'); for (let i = 16; i < w - 24; i += 40) fr(x + i, y + 76, 24, 24, ['#d9503f', '#e8b83c', '#6fb04a', '#c46ad0'][(hs(x + i, y) * 4) | 0]);
+    } else if (k === 'f') { fr(x, y, w, h, '#6a3f24'); for (let i = 0; i < Math.max(w, h); i += 40) w > h ? fr(x + i, y, 12, h, '#a0683c') : fr(x, y + i, w, 12, '#a0683c'); }
+    else if (k === 'p') { fr(x, y, w, h, '#5a4a3a'); fr(x + 4, y + 4, w - 8, h - 8, '#9c8664'); fr(x + 12, y + 12, w - 24, h - 24, '#8e2d22'); fr(x + 12, y + 12, w - 24, 8, '#d8b45a'); }
+    else if (k === 'l') { fr(x, y, w, h, '#4e4a43'); fr(x + 4, y + 4, w - 8, h - 8, '#77716a'); fr(x + 8, y + 8, w - 16, h - 16, '#ffd36a'); }
+    else if (k === 'w') { oval(x, y, w, h, '#8b826d'); oval(x + 16, y + 16, w - 32, h - 32, '#2f6f8f'); oval(x + 40, y + 32, w - 120, h - 100, '#3d86a6'); oval(x + w * .6 & ~3, y + h * .55 & ~3, 40, 24, '#4f9448'); }
+    else if (k === 'r') { oval(x, y, w, h, '#5c5a55'); oval(x + 8, y + 4, w - 20, h - 20, '#8c8a82'); }
+    else { const [a, b] = [['#2f6e38', '#4c9a4a'], ['#c96f98', '#f4a6c4'], ['#3d7a52', '#72b56a']][v]; oval(x, y, w, h, '#24452a'); oval(x + 4, y + 4, w - 8, h - 12, a); oval(x + 16, y + 12, w - 44, h - 48, b); }
   });
   return c;
 }
@@ -3209,13 +3212,13 @@ function frame(T) {
   let cpos = pos[me];
   if (camSm && T < camUntil) { const ck = 1 - Math.exp(-dt * 14); camSm.x += (cpos.x - camSm.x) * ck; camSm.y += (cpos.y - camSm.y) * ck; cpos = camSm; } else camSm = null;
   camCur = { x: cpos.x, y: cpos.y };
-  const camX = snapPx(camAxis(snapPx(cpos.x / 4), cv.width / ZOOM, PW, OVER_X));
-  const camY = snapPx(camAxis(snapPx(cpos.y / 4), cv.height / ZOOM, PH, OVER_Y));
+  const camX = snapPx(camAxis(snapPx(cpos.x / 4), cv.width / ZOOM, G.W / 4, OVER_X));
+  const camY = snapPx(camAxis(snapPx(cpos.y / 4), cv.height / ZOOM, G.H / 4, OVER_Y));
   ttCollect(V, T, dt, now, mp, pos, camY); // Tuyết Tẫn Phá Thiên: mũi tên, nỏ, băng giam
   kbView = { camX, camY, x: pos[me].x / 4, y: pos[me].y / 4 }; // cho bàn phím + chuột: quy vị trí chuột thành hướng ngắm
   const [shx, shy] = shakeOff(T);
   cx.setTransform(ZOOM, 0, 0, ZOOM, -Math.round((camX + shx) * ZOOM), -Math.round((camY + shy) * ZOOM));
-  cx.imageSmoothingEnabled = ZOOM < 4; cx.imageSmoothingQuality = 'high'; cx.drawImage(ground, 0, 0, PW, PH); cx.imageSmoothingEnabled = false; // nền gấp 4 lần: làm mịn khi thu nhỏ
+  cx.imageSmoothingEnabled = !lobW && ZOOM < 4; cx.imageSmoothingQuality = 'high'; cx.drawImage(ground, 0, 0, G.W / 4, G.H / 4); cx.imageSmoothingEnabled = false; // nền gấp 4 lần: làm mịn khi thu nhỏ
 
   // rương
   drawMap(CHEST_ROWS, CHEST_PAL, Math.round(chestPos.x / 4) - 6, Math.round(chestPos.y / 4 - 4.5));
@@ -3397,7 +3400,7 @@ function frame(T) {
 
   // đối thủ ngoài màn hình: mũi tên chỉ hướng ở mép
   cx.setTransform(ZOOM, 0, 0, ZOOM, 0, 0);
-  offscreen(pos[1 - me], V.a.p[1 - me], camX, camY);
+  if (!lobW) offscreen(pos[1 - me], V.a.p[1 - me], camX, camY);
   L = lc;
 
   // HUD (nút kỹ năng + rương)

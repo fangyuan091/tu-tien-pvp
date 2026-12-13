@@ -3,7 +3,8 @@ const http = require('http'), fs = require('fs'), path = require('path'), crypto
 const { WebSocketServer } = require('ws');
 
 // ---- Thông số dễ chỉnh ----
-const W = 1200, H = 700, R = 18, SPEED = 220, MAXHP = 100, CD = 5000, RESPAWN = 3000;
+let W = 1200, H = 700; // kích thước thế giới của phòng đang xử lý (useGrid đổi theo phòng)
+const R = 18, SPEED = 220, MAXHP = 100, CD = 5000, RESPAWN = 3000;
 const STEP = 1000 / 60;     // bước mô phỏng cố định (ms)
 const SNAP_EVERY = 2;       // gửi trạng thái mỗi 2 bước (30 lần/giây)
 const INPUT_TIMEOUT = 500;  // không nhận được lệnh di chuyển quá lâu thì đứng lại (ms)
@@ -87,28 +88,59 @@ obInit(Buffer.from(OB_B64, 'base64'), W, H, R);
 // Lưới OB/OBP/OBW/OBH ở trên là biến chung; mỗi phòng có thể dùng lưới riêng (phòng không khai báo grid = lưới đấu trường như cũ).
 // useGrid() được gọi ở đầu step() và game(): chỉ chạy đồng bộ trong một luồng, và mọi lời gọi ob* đều nằm trong hai hàm này (không có timer / async nào gọi ob*).
 // Nếu sau này thêm mã gọi ob* ngoài step()/game() thì phải gọi useGrid(room.grid || ARENA_GRID) trước.
-const getGrid = () => ({ OB, OBP, OBW, OBH });
-const useGrid = g => { OB = g.OB; OBP = g.OBP; OBW = g.OBW; OBH = g.OBH; };
+const getGrid = () => ({ OB, OBP, OBW, OBH, W, H });
+const useGrid = g => { OB = g.OB; OBP = g.OBP; OBW = g.OBW; OBH = g.OBH; W = g.W; H = g.H; };
 const ARENA_GRID = getGrid();
 // ---- Sảnh (lobby riêng của từng người chơi) ----
-// Bản đồ sảnh nằm gọn trong thế giới W x H. in = sàn đi được [x, y, w, h]; so = vật cản [x, y, w, h, loại] (p cột, l đèn đá, t chậu cảnh); ngoài sàn là tường.
-// Khu y 112..200 phía trên để trống cho các công trình (tính năng) thêm sau. Client vẽ sảnh từ chính danh sách này và nhận lưới vật cản dựng từ nó.
+// Thị trấn tu tiên 2800 x 2000 (lớn hơn đấu trường), mọi số là bội của 4. Client vẽ từ chính dữ liệu này và nhận lưới vật cản dựng từ nó.
+// so = vật cản [x, y, w, h, loại, kiểu]: b tường thành, H đại điện, h nhà, s sạp chợ, f hàng rào, p trụ, l đèn đá (hình chữ nhật); t cây, w ao, r đá (hình elip).
+// fl = trang trí đi qua được [x, y, w, h, loại]: road, plaza, yy (thái cực), sand, pave, flower, portal.
 const LOBBY = {
-  in: [100, 112, 1000, 480],
-  so: [[236, 188, 48, 48, 'p'], [916, 188, 48, 48, 'p'], [236, 468, 48, 48, 'p'], [916, 468, 48, 48, 'p'],
-       [112, 124, 56, 40, 't'], [1032, 124, 56, 40, 't'], [112, 540, 56, 40, 't'], [1032, 540, 56, 40, 't'],
-       [472, 340, 28, 28, 'l'], [700, 340, 28, 28, 'l']],
-  spawn: { x: 600, y: 472 }, dummy: { x: 900, y: 352 }, chest: { x: 300, y: 352 },
+  W: 2800, H: 2000,
+  so: [
+    [0, 0, 2800, 80, 'b'], [0, 1920, 2800, 80, 'b'], [0, 80, 80, 1840, 'b'], [2720, 80, 80, 1840, 'b'],
+    // Bắc: đại điện tông môn
+    [1120, 120, 560, 320, 'H'], [1040, 400, 48, 48, 'p'], [1712, 400, 48, 48, 'p'], [1240, 540, 32, 32, 'l'], [1528, 540, 32, 32, 'l'],
+    // Đông: sân luyện võ
+    [1960, 800, 280, 24, 'f'], [2360, 800, 280, 24, 'f'], [1960, 1296, 280, 24, 'f'], [2360, 1296, 280, 24, 'f'], [2640, 800, 24, 520, 'f'],
+    // Tây: chợ
+    [200, 800, 200, 120, 's', 0], [480, 800, 200, 120, 's', 1], [760, 800, 160, 120, 's', 2],
+    [200, 1200, 200, 120, 's', 2], [480, 1200, 200, 120, 's', 0], [760, 1200, 160, 120, 's', 1],
+    // Nam: trụ cổng truyền tống
+    [1200, 1640, 80, 112, 'p'], [1520, 1640, 80, 112, 'p'],
+    // Nhà dân
+    [200, 180, 280, 220, 'h', 0], [600, 280, 260, 200, 'h', 1], [240, 520, 240, 180, 'h', 2],
+    [1960, 180, 260, 200, 'h', 2], [2360, 260, 280, 220, 'h', 0],
+    [220, 1480, 260, 200, 'h', 1], [620, 1620, 260, 200, 'h', 2],
+    [1920, 1480, 260, 200, 'h', 0], [2340, 1620, 280, 220, 'h', 1],
+    // Ao và đá
+    [620, 1420, 360, 160, 'w'], [1940, 500, 420, 220, 'w'], [2400, 1400, 240, 160, 'w'],
+    [960, 1440, 56, 48, 'r'], [2368, 680, 64, 48, 'r'], [1880, 640, 48, 40, 'r'],
+    // Đèn đá dọc đường
+    ...[[1268, 1336], [1500, 1336], [1028, 956], [1028, 1140], [1740, 956], [1740, 1140], [1268, 728], [1500, 728]].map(([x, y]) => [x, y, 32, 32, 'l']),
+    // Cây
+    ...[[120, 120], [520, 140], [920, 120], [960, 260], [900, 600], [1000, 720], [760, 600], [120, 460], [120, 720], [600, 640],
+      [1800, 140], [1860, 280], [2280, 120], [2560, 140], [2580, 640], [2480, 560], [1800, 720], [1780, 560],
+      [120, 1360], [120, 1760], [500, 1780], [960, 1760], [960, 1620], [560, 1380], [1040, 1300],
+      [1720, 1300], [1800, 1760], [1700, 1600], [2240, 1800], [2600, 1340], [2240, 1400], [2600, 1560]].map(([x, y], i) => [x, y, 88, 88, 't', i % 3]),
+  ],
+  fl: [
+    [1320, 440, 160, 1400, 'road'], [480, 980, 1840, 160, 'road'],
+    [160, 760, 800, 600, 'pave'], [1960, 824, 680, 472, 'sand'],
+    [1120, 440, 560, 120, 'pave'], [1200, 1620, 400, 220, 'pave'],
+    [1040, 700, 720, 720, 'plaza'], [1260, 920, 280, 280, 'yy'], [1304, 1676, 192, 120, 'portal'],
+    ...[[520, 440], [880, 420], [2240, 420], [2640, 520], [520, 1580], [240, 1760], [1040, 1600], [1640, 1780], [2200, 1560], [1800, 440]].map(([x, y]) => [x, y, 112, 72, 'flower']),
+  ],
+  spawn: { x: 1400, y: 1280 }, dummy: { x: 2300, y: 1060 }, chest: { x: 620, y: 1060 },
 };
 (function () {
-  const cw = Math.ceil(W / OB_CELL), ch = Math.ceil(H / OB_CELL), bytes = Buffer.alloc(Math.ceil(cw * ch / 8)), [ix, iy, iw, ih] = LOBBY.in;
-  for (let cy = 0; cy < ch; cy++) for (let cx = 0; cx < cw; cx++) {
-    const x = cx * OB_CELL + OB_CELL / 2, y = cy * OB_CELL + OB_CELL / 2;
-    const solid = x < ix || x >= ix + iw || y < iy || y >= iy + ih || LOBBY.so.some(([sx, sy, sw, sh]) => x >= sx && x < sx + sw && y >= sy && y < sy + sh);
-    if (solid) { const i = cy * cw + cx; bytes[i >> 3] |= 1 << (i & 7); }
+  const { W: LW, H: LH } = LOBBY, cw = LW / OB_CELL, ch = LH / OB_CELL, bytes = Buffer.alloc(Math.ceil(cw * ch / 8));
+  for (const [x, y, w, h, k] of LOBBY.so) for (let cy = y / OB_CELL; cy < (y + h) / OB_CELL; cy++) for (let cx = x / OB_CELL; cx < (x + w) / OB_CELL; cx++) {
+    if ('twr'.includes(k) && ((cx * OB_CELL + 2 - x - w / 2) / (w / 2)) ** 2 + ((cy * OB_CELL + 2 - y - h / 2) / (h / 2)) ** 2 > 1) continue;
+    const i = cy * cw + cx; bytes[i >> 3] |= 1 << (i & 7);
   }
-  obInit(bytes, W, H, R); LOBBY.grid = getGrid(); // dựng OBP cho lưới sảnh bằng chính obInit
-  LOBBY.msg = { OBM: bytes.toString('base64'), in: LOBBY.in, so: LOBBY.so };
+  obInit(bytes, LW, LH, R); W = LW; H = LH; LOBBY.grid = getGrid(); // dựng OBP cho lưới sảnh bằng chính obInit
+  LOBBY.msg = { OBM: bytes.toString('base64'), W: LW, H: LH, so: LOBBY.so, fl: LOBBY.fl };
   useGrid(ARENA_GRID);
 })();
 // Lướt (dash): đi nhanh DASH_DIST đơn vị trong DASH_STEPS bước mô phỏng (9 bước = 150ms), hồi chiêu đúng 3 giây
@@ -2419,7 +2451,7 @@ const LOBBY_MSG = new Set(['create', 'quick', 'join', 'pve', 'lobby', 'rooms', '
 wss.on('connection', (ws, req) => {
   ws.ip = clientIp(req); ws.user = null;
   ws.on('error', () => {}); // gói tin quá lớn / kết nối hỏng: ws tự đóng kết nối, không để lỗi làm sập server
-  send(ws, { t: 'hello', W, H, R, OBM: OB_B64, SPEED, MAXHP, CD, CHEST, CHEST_RANGE, SK, DASH_DIST, DASH_MS: DASH_STEPS * STEP, DASH_CD, THUNDER_R, THUNDER_RANGE, THUNDER_DELAY, THUNDER_MS, QI_MS, KA_SPIN, KA_MAX, KA_LIFE, KA_LEN, KA_HALFW, KK_SPEED, KK_WINDUP_MS: KK_WINDUP_STEPS * STEP, HT_SPEED, HT_TRAIL, HT_WALL, TT_SPEED, TT_TRAIL, TT_TRAP_MS, TV_SPEED, TV_TRAIL, TV_MS, HL_SPEED, LN_SPEED, LN_RANGE, LN_R, LN_ANIM_MS, LC_V1, LC_V2, LC_CORE, LC_R0, LC_R1, LC_FAST_MS: LC_FAST_STEPS * STEP, LC_WIN_MS: LC_WIN_STEPS * STEP, LC_EXP_MS: LC_EXP_STEPS * STEP, LC_LINGER, SE_DMG, SE_STUN_MS, SE_LINGER, PD_MS, TH_MS, TH_CAST_MS, TH_STACK_MAX, TH_STACK_MS, PD_TRAIL_MS, PD_EXP_R, PD_TRAIL_R, TT_HALFW, TT_TAIL, KT_R, BW_R, BW_MS, BW_HP, CK_R, CK_MS, DUM_RANGE, CT_CAST_MS, CT_SPEED, CT_R, CT_ANIM_MS, CT_FIRE_MS, CT_SEED_SPEED, FX: FX_PUBLIC });
+  send(ws, { t: 'hello', W: ARENA_GRID.W, H: ARENA_GRID.H, R, OBM: OB_B64, SPEED, MAXHP, CD, CHEST, CHEST_RANGE, SK, DASH_DIST, DASH_MS: DASH_STEPS * STEP, DASH_CD, THUNDER_R, THUNDER_RANGE, THUNDER_DELAY, THUNDER_MS, QI_MS, KA_SPIN, KA_MAX, KA_LIFE, KA_LEN, KA_HALFW, KK_SPEED, KK_WINDUP_MS: KK_WINDUP_STEPS * STEP, HT_SPEED, HT_TRAIL, HT_WALL, TT_SPEED, TT_TRAIL, TT_TRAP_MS, TV_SPEED, TV_TRAIL, TV_MS, HL_SPEED, LN_SPEED, LN_RANGE, LN_R, LN_ANIM_MS, LC_V1, LC_V2, LC_CORE, LC_R0, LC_R1, LC_FAST_MS: LC_FAST_STEPS * STEP, LC_WIN_MS: LC_WIN_STEPS * STEP, LC_EXP_MS: LC_EXP_STEPS * STEP, LC_LINGER, SE_DMG, SE_STUN_MS, SE_LINGER, PD_MS, TH_MS, TH_CAST_MS, TH_STACK_MAX, TH_STACK_MS, PD_TRAIL_MS, PD_EXP_R, PD_TRAIL_R, TT_HALFW, TT_TAIL, KT_R, BW_R, BW_MS, BW_HP, CK_R, CK_MS, DUM_RANGE, CT_CAST_MS, CT_SPEED, CT_R, CT_ANIM_MS, CT_FIRE_MS, CT_SEED_SPEED, FX: FX_PUBLIC });
   ws.on('message', raw => {
     let m; try { m = JSON.parse(raw); } catch { return; }
     if (!m || typeof m !== 'object') return;
