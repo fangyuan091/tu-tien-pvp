@@ -303,7 +303,7 @@ const send = o => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); }
 
 let pve = false, chestPos = null;
 let lobW = null, arenaObm = null, arenaWH = null; // lobW: dữ liệu sảnh riêng (null = đang ở phòng thường / phòng tập); arenaObm: lưới vật cản đấu trường từ 'hello' (để khôi phục khi ra khỏi sảnh)
-const LOB_INTERACT = false; // Stage 3/4 sẽ bật: nút Mở rương / Hình nộm trong sảnh
+const LOB_INTERACT = true; // Stage 3: nút Mở rương / Luyện tập trong sảnh
 let authUser = null, wasDown = false; // tên tài khoản đang đăng nhập (null = chưa đăng nhập)
 function endMatch(msg) {
   playing = false; rkMode = false; reconn = false; lobW = null; $('bOld').style.display = 'none'; fxClear(); $('exitBtn').style.display = 'none'; releaseAll(); $('ui').classList.remove('on'); $('chest').classList.remove('on', 'rk');
@@ -3429,7 +3429,7 @@ function frame(T) {
   const dm = pve && S.p[1], nearDum = !lobHold && !!dm && mp.rs === 0 && Math.hypot(mp.x - dm.x, mp.y - dm.y) < G.DUM_RANGE, db = $('dumBtn');
   db.style.display = nearDum ? 'block' : 'none';
   db.style.top = near ? '66px' : '10px'; // nhường chỗ nếu nút Mở rương cũng đang hiện
-  if (nearDum) { const t = dm.act ? '⚙ Hình nộm: Active · Bấm để tắt' : '⚙ Hình nộm: Thường · Bấm để bật'; if (db.textContent !== t) db.textContent = t; }
+  if (nearDum) { const t = lobW ? (dm.act ? '✋ Dừng luyện tập' : '⚔ Luyện tập') : dm.act ? '⚙ Hình nộm: Active · Bấm để tắt' : '⚙ Hình nộm: Thường · Bấm để bật'; if (db.textContent !== t) db.textContent = t; }
 }
 
 // Chỉ báo hướng ngắm quanh nhân vật mình (gốc tọa độ = tâm nhân vật)

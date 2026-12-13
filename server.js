@@ -131,7 +131,8 @@ const LOBBY = {
     [1040, 700, 720, 720, 'plaza'], [1260, 920, 280, 280, 'yy'], [1304, 1676, 192, 120, 'portal'],
     ...[[520, 440], [880, 420], [2240, 420], [2640, 520], [520, 1580], [240, 1760], [1040, 1600], [1640, 1780], [2200, 1560], [1800, 440]].map(([x, y]) => [x, y, 112, 72, 'flower']),
   ],
-  spawn: { x: 1400, y: 1280 }, dummy: { x: 2300, y: 1060 }, chest: { x: 620, y: 1060 },
+  spawn: { x: 1400, y: 1280 }, dummy: { x: 2300, y: 1060 }, chest: { x: 2100, y: 940 }, // rương đặt trong sân luyện, cạnh hình nộm (ngoài tầm trùng nút)
+  leash: 420, // người chơi rời quá xa chỗ hình nộm thì buổi luyện tự kết thúc (hình nộm không đuổi khắp thị trấn)
 };
 (function () {
   const { W: LW, H: LH } = LOBBY, cw = LW / OB_CELL, ch = LH / OB_CELL, bytes = Buffer.alloc(Math.ceil(cw * ch / 8));
@@ -651,7 +652,7 @@ function join(ws, room, prof) {
 function joinPve(ws, prof, lay) { // lay (tùy chọn) = bố cục sảnh: lưới vật cản, chỗ sinh, hình nộm, rương riêng; không có = phòng tập như cũ
   const room = mkRoom(false);
   room.chest = lay ? lay.chest : PVE_CHEST; room.sc = null; // Phòng tập: không tính điểm
-  if (lay) room.grid = lay.grid;
+  if (lay) { room.grid = lay.grid; room.leash = lay.leash; }
   const mk = (i, sock, home, pr) => ({ ws: sock, i, home, x: 0, y: 0, hp: MAXHP, dx: i ? -1 : 1, dy: 0, mx: 0, my: 0,
     frozen: 0, dead: 0, sk: [...DEFAULT_SK], cdAt: {}, atkAt: 0, next: null, ack: 0, age: 0, inAt: Date.now(),
     name: pr.name, ch: pr.ch, dash: null, dashAt: 0, dashId: 0, swords: [] });
@@ -2141,6 +2142,7 @@ function dummyAct(room, d, now, dt) {
   if (stunLeft(d, now) || now < d.frozen) return;
   const t = room.players.find(q => q !== d && !q.dead);
   if (!t) return;                           // người chơi đang chết: đứng chờ
+  if (room.leash && Math.hypot(t.x - d.home.x, t.y - d.home.y) > room.leash) return setDummy(d, false); // sảnh: rời sân luyện = dừng luyện
   const dx = t.x - d.x, dy = t.y - d.y, n = Math.hypot(dx, dy);
   if (n >= 1) { d.dx = dx / n; d.dy = dy / n; }
   if (n > DUM_STOP) {
